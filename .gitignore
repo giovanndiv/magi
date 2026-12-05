@@ -1,4 +1,9 @@
 *.env
+# Env backups/variants (e.g. .env.save) can hold secrets; keep only the examples tracked
+.env.*
+**/.env.*
+!.env.example
+!**/.env.example
 .idea
 /homepage/logs
 /homepage/*.yaml
@@ -46,6 +51,9 @@ ansible/*.retry
 # Service config directories (server-only)
 /sonarr-anime/
 /radarr-anime/
+
+# Profilarr data dir (database, backups; server-only)
+/profilarr/
 
 # Dozzle data dir (contains users.yml with hashed credentials, server-only)
 /dozzle/
