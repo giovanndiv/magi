@@ -44,7 +44,7 @@ services:
       interval: 1m
       retries: 10
   sonarr:
-    image: lscr.io/linuxserver/sonarr
+    image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls8
     container_name: sonarr
     environment:
       - PUID=${USER_ID}
@@ -74,7 +74,7 @@ services:
       - homepage.widget.url=http://sonarr:8989
       - homepage.widget.key=${SONARR_API_KEY}
   radarr:
-    image: lscr.io/linuxserver/radarr
+    image: lscr.io/linuxserver/radarr:6.4.4.10685-ls324
     container_name: radarr
     environment:
       - PUID=${USER_ID}
@@ -104,7 +104,7 @@ services:
       - homepage.widget.url=http://radarr:7878
       - homepage.widget.key=${RADARR_API_KEY}
   sonarr-anime:
-    image: lscr.io/linuxserver/sonarr
+    image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls8
     container_name: sonarr-anime
     environment:
       - PUID=${USER_ID}
@@ -134,7 +134,7 @@ services:
       - homepage.widget.url=http://sonarr-anime:8990
       - homepage.widget.key=${SONARR_ANIME_API_KEY}
   radarr-anime:
-    image: lscr.io/linuxserver/radarr
+    image: lscr.io/linuxserver/radarr:6.4.4.10685-ls324
     container_name: radarr-anime
     environment:
       - PUID=${USER_ID}
@@ -196,7 +196,7 @@ services:
     profiles:
       - lidarr
   bazarr:
-    image: lscr.io/linuxserver/bazarr
+    image: lscr.io/linuxserver/bazarr:v1.6.2-ls369
     container_name: bazarr
     environment:
       - PUID=${USER_ID}
@@ -226,7 +226,7 @@ services:
       - homepage.widget.url=http://bazarr:6767
       - homepage.widget.key=${BAZARR_API_KEY}
   seerr:
-    image: ghcr.io/seerr-team/seerr:latest
+    image: ghcr.io/seerr-team/seerr:v3.5.2
     init: true
     container_name: seerr
     environment:
@@ -353,7 +353,7 @@ services:
       interval: 1m
       retries: 10
   qbittorrent:
-    image: lscr.io/linuxserver/qbittorrent:libtorrentv1
+    image: lscr.io/linuxserver/qbittorrent:libtorrentv1-5.3.1_v1.2.20-ls146
     container_name: qbittorrent
     environment:
       - PUID=${USER_ID}
@@ -419,7 +419,7 @@ services:
       retries: 10
       start_period: 15s
   cross-seed:
-    image: ghcr.io/cross-seed/cross-seed:latest
+    image: ghcr.io/cross-seed/cross-seed:6.13.9
     container_name: cross-seed
     user: ${USER_ID}:${GROUP_ID}
     volumes:
@@ -553,7 +553,7 @@ services:
     profiles:
       - sabnzbd
   jellyfin:
-    image: lscr.io/linuxserver/jellyfin:latest
+    image: lscr.io/linuxserver/jellyfin:12.4ubu2604-ls62
     container_name: jellyfin
     environment:
       - PUID=${USER_ID}
@@ -618,7 +618,7 @@ services:
     profiles:
       - calibre-web
   homepage:
-    image: ghcr.io/gethomepage/homepage:latest
+    image: ghcr.io/gethomepage/homepage:v2.9.1
     container_name: homepage
     environment:
       - HOMEPAGE_VAR_TITLE=${HOMEPAGE_VAR_TITLE}
