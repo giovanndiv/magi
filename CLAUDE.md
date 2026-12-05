@@ -116,7 +116,7 @@ Never assume file contents — always ask and provide the command.
 
 ## Deployment Context
 
-- **Host**: HP EliteDesk 800 G4, i7-8700, 16GB RAM, headless Debian
+- **Host**: HP EliteDesk 800 G4 **SFF**, i7-8700, 16GB RAM, headless Debian. Full inventory is under Hardware below.
 - **Machine hostname**: `nerv` (prompt: `shinji@nerv:~$`)
 - **Stack name**: `magi`
 - **Domain**: `geo-front.net`
@@ -234,6 +234,21 @@ Rules that must hold:
 - Docker is ordered after the pool by `/etc/systemd/system/docker.service.d/10-wait-for-data.conf` (`After=` plus `Wants=mnt-data.mount`, ordering only, no `Requires`).
 - **Block device names are not stable on this host.** Use `/dev/disk/by-id/...` and UUIDs, never `sdX`.
 - Changes to fstab or boot ordering must pass `findmnt --verify` and `systemd-analyze verify /run/systemd/generator/<unit>` (by file path) before any reboot. Reboots happen only when the user is physically at the machine.
+
+### Hardware (inventoried 2026-12-05)
+
+| Item | Value |
+|---|---|
+| Model | HP EliteDesk 800 G4 SFF (small form factor), board 83E1 |
+| BIOS | HP Q01 Ver. 02.04.01, dated 2018-09-13. Outdated; update pending (backlog). UEFI boot, **Secure Boot disabled** |
+| CPU | Intel Core i7-8700, 6C/12T, 3.2 GHz |
+| GPU | Intel UHD Graphics 630 (iGPU; Jellyfin QSV/VA-API via `/dev/dri/renderD128`) |
+| RAM | 16 GB. Slot layout/max not yet recorded (`sudo dmidecode -t memory`) |
+| Boot drive | Patriot P300 128GB, M.2 2280 NVMe, DRAM-less. OS plus all configs. Replacement planned (~1TB, see backlog) |
+| Data drives | SATA: disk1 = WD Ultrastar DC HC530 14TB (WUH721414ALE604). disk2 slot empty: its warranty replacement is pending |
+| SATA / USB | Intel Cannon Lake PCH AHCI; USB 3.1 xHCI. Ports with the **SS** logo are USB 3 (front: the two USB-A next to USB-C; rear: the right column of four) |
+| Network | Intel I219-LM 1GbE (`eno1`), plus Tailscale (`tailscale0`) |
+| OS | Debian 13.x (13.8 on 2026-12-05), kernel 6.12 |
 
 ### Host Services (outside Docker)
 
