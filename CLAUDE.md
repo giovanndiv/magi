@@ -259,6 +259,36 @@ Rules that must hold:
   - Anything else needs the user's password.
 - **k3s** (`k3s.service`) is active on nerv. Its pods (coredns, local-path-provisioner, metrics-server) do not touch `/mnt`.
 - **Journal access**: gendo is not in `adm` or `systemd-journal`, so `journalctl` as gendo shows nothing from system units. Use `sudo journalctl ...`, or `systemctl show <unit> -p ...Timestamp...` for ordering checks.
+- **Service secrets via Vaultwarden**: Vaultwarden org `magi`, collection `services`, is shared between the user's account (Owner) and the service account `magi-agent@geo-front.net` (member, "Edit items"). The `bw` CLI on nerv runs as that service account.
+  - **Store** service credentials there: tracker API keys, passkeys and RSS keys as hidden custom fields on the login item. Claude can then read and rotate them without the user pasting anything.
+  - **Use:** `S=$(bw unlock --passwordfile ~/.config/bw-service-pass --raw); bw sync --session "$S"; ...; bw lock`.
+  - **Never print values.** Pass secrets to curl through mode-600 files (`-H @file`, `--data-binary @file`), not argv.
+  - **If `bw status` says `unauthenticated`**, re-login with `bw login magi-agent@geo-front.net --passwordfile ~/.config/bw-service-pass`.
+  - **Personal passwords stay in the user's personal vault**, which the service account cannot see.
+
+### Grab safety (private trackers)
+
+Any arr or autobrr that can reach an indexer while qBittorrent is down can still **fetch `.torrent` files**, and some private trackers count that as a snatch, which leads to hit-and-runs. This happened on 2026-11-22.
+- **What doesn't stop it:** RSS interval 0 alone. Sonarr's post-refresh episode search (recently aired, monitored episodes) still grabs. Relying on "qBittorrent is down" doesn't help either.
+- **Before starting Sonarr/Radarr with qBittorrent unavailable:** with the app stopped, set `rsssyncinterval=0` in the Config table **and** `UPDATE DownloadClients SET Enable=0`. With no enabled client, a grab fails before the `.torrent` is fetched and the release is parked as pending.
+- **Verify** with Prowlarr `GET /api/v1/history?eventType=1` (ReleaseGrabbed), which should show 0 since start. Arr history does not record failed hand-offs.
+- **Re-enable order:** clear pending releases, enable the download client, then set RSS back (Sonarr 15, Radarr 30).
+- **autobrr:** disable its filters in the UI (persists across reboots) before qBittorrent goes down, and stop the container.
+- **Do not** gate this on indexer EnableRss/EnableAutomaticSearch flags. Prowlarr FullSync rewrites them.
+- Never name private trackers in files. In tool output, select counts or flags, never indexer names or URLs (announce URLs contain passkeys).
+
+### Upgrades and image pinning
+
+- **Pin images** for anything holding a database: the arrs, Jellyfin, Seerr, qBittorrent, Bazarr, cross-seed, homepage. This was done in PR #54 after Radarr `:latest` jumped from 6.x to 7.x and Jellyfin 10.11 became 12.x. Watchtower keeps pinned tags fixed, so major upgrades become deliberate.
+- **Before bumping a pin:**
+  - Read the release notes for breaking changes and one-way DB migrations.
+  - Verify the tag exists with `docker manifest inspect`.
+  - Take a whole-directory config backup. Restore whole directories only; never a `.db` without its `-wal`.
+  - Pull the rollback image first.
+- **Starting an app that runs a long or one-way migration:**
+  - Pause autoheal first (`docker stop autoheal`). It runs with `AUTOHEAL_CONTAINER_LABEL=all` and kills containers that turn unhealthy mid-migration.
+  - Watch the logs until "Startup complete".
+  - Resume autoheal only once health is `healthy 0`.
 
 ### Configuration Pattern
 
