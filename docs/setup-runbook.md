@@ -37,30 +37,108 @@ sudo ufw enable
 
 ### 1.5 Drive Setup
 
-IMPORTANT: For hardlinks to work, torrents and media must be on the same physical drive. Either use LVM to combine drives into one logical volume before formatting, or ensure mergerfs create policy keeps related files on the same drive. The current setup uses mergerfs with media and torrents both on disk2. disk1 is available for overflow. If reformatting from scratch, prefer LVM over mergerfs for a cleaner hardlink-compatible setup.
+The data drives are pooled with mergerfs at `/mnt/data`. There is **no parity** (no SnapRAID): the pool holds only re-downloadable media, so a failed drive means re-downloading what was on it. That is a deliberate choice (2026-12).
 
+Hardlinks between `torrents/` and `media/` work across a multi-disk pool **only** because the create policy is non-path-preserving (`category.create=pfrd`). With it, mergerfs runs `link()`/`rename()` on the source file's disk and clones the target directory path there. Any `ep*` policy (epmfs, epff, ... — **Debian's default is epmfs**) breaks this with "Invalid cross-device link".
+
+**Block device names (`sda`, `sdb`) are not stable on this host.** They have swapped after a hardware move and after a drive removal. Always address drives by `/dev/disk/by-id/ata-<model>_<serial>` and filesystems by UUID.
+
+#### 1.5.1 Test each new drive before use
 ```bash
-# Format drives if needed
-sudo mkfs.ext4 /dev/sda
-sudo mkfs.ext4 /dev/sdb
-
-# Get UUIDs
-sudo blkid /dev/sda
-sudo blkid /dev/sdb
-
-# Create mount points
-sudo mkdir -p /mnt/disk1 /mnt/disk2 /mnt/data
-
-# Install mergerfs
-sudo apt install mergerfs -y
-
-# Add to /etc/fstab:
-# UUID=<sda-uuid> /mnt/disk1 ext4 defaults 0 2
-# UUID=<sdb-uuid> /mnt/disk2 ext4 defaults 0 2
-# /mnt/disk1:/mnt/disk2 /mnt/data fuse.mergerfs defaults,allow_other,use_ino,cache.files=off,moveonenospc=true,dropcacheonclose=true,minfreespace=250G 0 0
-
-sudo mount -a
+D=/dev/disk/by-id/ata-<model>_<serial>
+sudo smartctl -x $D > ~/<serial>-smart-$(date +%F).txt   # baseline, keep for warranty claims
+sudo smartctl -t long $D                                 # ~24h for 14TB
+sudo smartctl -l selftest $D                             # judge by the log entry, not the estimate
 ```
+Pass only if the long test shows "Completed without error" and attributes 5, 7, 197 and 198 are 0.
+- **Refurbished drives:** these can arrive with reset SMART counters. Check the self-test log and `smartctl -l error` for history from a previous life.
+- **Failure example:** a drive with attribute 7 FAILING_NOW also made the HP BIOS halt at POST with error 301.
+
+#### 1.5.2 Partition and format (by-id paths only)
+```bash
+D=/dev/disk/by-id/ata-<model>_<serial>
+sudo wipefs -n $D                 # inspect; if signatures exist and the disk is meant to be wiped: sudo wipefs -a $D
+sudo parted -s $D mklabel gpt mkpart diskN ext4 0% 100%
+udevadm settle
+sudo wipefs -n $D-part1           # stale superblock? sudo wipefs -a $D-part1
+sudo mkfs.ext4 -m 0 -T largefile -L diskN $D-part1
+sudo blkid $D-part1               # note the UUID
+```
+
+#### 1.5.3 Protect the empty mountpoints
+Do this before anything is mounted on them. If a mount is ever missing, writes fail with "Operation not permitted" instead of filling the boot drive.
+```bash
+sudo mkdir -p /mnt/disk1 /mnt/disk2 /mnt/data      # must be empty and unmounted
+sudo chattr +i /mnt/disk1 /mnt/disk2 /mnt/data
+lsattr -d /mnt/disk1 /mnt/disk2 /mnt/data          # expect ----i---------e-------
+```
+
+#### 1.5.4 fstab
+```
+# Data drives: nofail so a missing drive never hangs boot
+UUID=<disk1-uuid>  /mnt/disk1  ext4  defaults,nofail,x-systemd.device-timeout=30s  0  2
+UUID=<disk2-uuid>  /mnt/disk2  ext4  defaults,nofail,x-systemd.device-timeout=30s  0  2
+
+# mergerfs pool. category.create MUST stay non-path-preserving (pfrd or mfs).
+# Any ep* policy (epmfs, epff, etc.) breaks hardlinks. Debian's default IS epmfs.
+/mnt/disk1:/mnt/disk2  /mnt/data  mergerfs  cache.files=off,category.create=pfrd,func.getattr=newest,dropcacheonclose=false,minfreespace=100G,moveonenospc=true,branches-mount-timeout=30,fsname=mergerfs,x-systemd.wanted-by=local-fs.target,x-systemd.requires-mounts-for=/mnt/disk1,x-systemd.requires-mounts-for=/mnt/disk2  0  0
+```
+Why the pool line has no `nofail`:
+- **mergerfs rejects it.** mount(8) passes `nofail` through to `/sbin/mount.mergerfs`, and mergerfs 2.40.2 fails with ``fuse: unknown option `nofail'``.
+- **`x-systemd.wanted-by=local-fs.target` gives the same boot behaviour.** systemd.mount(5) documents it as wanted, not required, and not ordered before local-fs.target. The `x-*` options never reach mergerfs.
+- **Do not simply delete `nofail`.** local-fs.target would then *require* the pool, and a missing disk would drop the headless box into emergency mode.
+- **`allow_other` and `use_ino` aren't needed.** mergerfs ≥2.35 sets `allow_other` itself when mounted as root, and `use_ino` is deprecated.
+
+Apply and verify:
+```bash
+sudo cp -p /etc/fstab /etc/fstab.bak-$(date +%F)
+sudo findmnt --verify --verbose        # 0 errors; mergerfs "unsupported by kernel"/"unreachable source" warnings are expected
+sudo systemctl daemon-reload
+systemd-analyze verify /run/systemd/generator/mnt-data.mount   # by FILE PATH; by bare name it reports "not found"
+sudo mount /mnt/disk1 && sudo mount /mnt/disk2
+sudo systemctl start mnt-data.mount    # not `sudo mount /mnt/data` (see below)
+sudo chown 1000:1000 /mnt/disk1 /mnt/disk2
+getfattr --only-values -n user.mergerfs.category.create /mnt/data/.mergerfs   # must print pfrd
+cat /proc/$(pgrep -x mergerfs)/cgroup                                          # expect system.slice/mnt-data.mount
+```
+Start the pool through systemd, not `mount`, for this reason:
+- **The problem:** `sudo mount /mnt/data` from a login or tmux session starts the mergerfs daemon inside that user's cgroup, because sudo's PAM stack has no pam_systemd.
+- **The symptom:** when that session or the user manager stops, mergerfs is killed and `/mnt/data` returns "Transport endpoint is not connected". See the backlog known issue "mergerfs mount drops if user sessions terminated abruptly".
+- **The fix:** `systemctl start mnt-data.mount` keeps the daemon in the unit's own cgroup. At boot, systemd mounts it correctly anyway.
+
+#### 1.5.5 Docker must wait for the pool
+`/etc/systemd/system/docker.service.d/10-wait-for-data.conf`:
+```
+[Unit]
+After=mnt-data.mount
+Wants=mnt-data.mount
+```
+```bash
+sudo install -d -m 755 /etc/systemd/system/docker.service.d
+sudo install -m 644 10-wait-for-data.conf /etc/systemd/system/docker.service.d/
+sudo systemctl daemon-reload            # takes effect at the next boot
+systemctl show docker -p After -p DropInPaths
+```
+- **Why it's needed:** the pool is not ordered before local-fs.target (see above). Without this drop-in, Docker can start first, and a container started then binds the empty underlying `/mnt/data` and keeps seeing it empty after mergerfs mounts.
+- **Ordering only, on purpose:** no `Requires=` or `RequiresMountsFor=`. A failed pool delays Docker by at most ~60 s and never stops Traefik, AdGuard or Vaultwarden.
+- **How to check after a reboot:** `systemctl show mnt-data.mount -p ActiveEnterTimestampMonotonic` must be lower than `systemctl show docker -p InactiveExitTimestampMonotonic`. Or run `sudo journalctl -b -o short-monotonic -u mnt-data.mount -u docker.service`.
+
+#### 1.5.6 Proof tests (run before putting data on a new or changed pool)
+| Test | What | Pass |
+|---|---|---|
+| T1 | On the host, `ln` through `/mnt/data` from `torrents/` to a `media/` dir that exists only on the other disk | link succeeds; on the source disk, links=2, same inode |
+| T2 | Container with ONE bind `-v /mnt/data:/data` does the same `ln` | succeeds. An immediate in-container `stat` can show a stale link count because of mergerfs `cache.attr=1`; check the count on the disk itself |
+| T3 | Container with TWO binds (`/data/torrents`, `/data/media`) | MUST fail with "Cross-device link" (alpine/musl wording; glibc says "Invalid cross-device link") |
+| T4 | `mv` through the pool | same inode, file stays on the source disk |
+| T5 | `umount /mnt/data`, then `touch /mnt/data/x` | "Operation not permitted" (immutable). Then `systemctl start mnt-data.mount` again |
+
+#### 1.5.7 One disk failed or removed
+1. Back up fstab.
+2. Comment out the failed disk's line, with a dated note.
+3. Change the mergerfs source to the remaining branch only (e.g. `/mnt/disk1`), and drop that disk's `x-systemd.requires-mounts-for`.
+4. Verify, run `daemon-reload`, then `systemctl start mnt-data.mount`.
+
+To add the replacement: test it (1.5.1), format it with the same label (1.5.2), restore its fstab line with the **new** UUID and the two-branch pool line, then re-run the proof tests.
 
 ### 1.6 Docker Install
 ```bash

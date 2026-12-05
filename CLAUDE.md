@@ -78,6 +78,8 @@ Never assume file contents — always ask and provide the command.
 
 **When something isn't working:** look up the official docs or error message before suggesting fixes. Acknowledge uncertainty explicitly rather than guessing. Never let the user run a command you are not confident about.
 
+**When checking system logs on nerv:** gendo cannot read the system journal; an empty `journalctl` result as gendo is not evidence of a clean log. Use `sudo journalctl`.
+
 **When debugging a failing CI job:** read the actual error output before theorizing about environmental changes. A coincident dependency update is a plausible-looking red herring; `"is_error": true` and `"total_cost_usd": 0` in the run log are evidence.
 
 **Communication:**
@@ -120,7 +122,8 @@ Never assume file contents — always ask and provide the command.
 - **Domain**: `geo-front.net`
 - **Remote access**: Tailscale, referred to as the **AT-Field** in comments and docs (A record points to Tailscale IP `100.x.x.x`; AdGuard Home rewrites to LAN IP for local access)
 - **Users**: `shinji` (standard, runs services), `gendo` (admin/sudo)
-- **Storage**: 2×14TB drives pooled with `mergerfs` + `snapraid` (~28TB usable with parity); mounted at `/mnt/data`
+- **Storage**: 2×14TB drives pooled with `mergerfs` (`category.create=pfrd`), **no parity** by choice; mounted at `/mnt/data`. As of 2026-12-05 the pool runs on disk1 only. disk2 failed SMART and a warranty replacement is pending. See Storage below.
+- **Boot drive**: 128GB NVMe (OS + all service configs under `~/magi`). A 1TB replacement is planned.
 - **Provisioning**: Ansible playbook under `ansible/` handles host setup (packages, users, mounts, Docker, Tailscale/AT-Field)
 
 ## Commands
@@ -218,7 +221,29 @@ COMPOSE_FILE=docker-compose.yml:...:docker-compose.override.yml
 
 ### Storage
 
-The two 14TB drives are pooled with `mergerfs` + `snapraid`, mounted at `/mnt/data`. This gives ~28TB usable with parity (not mirroring). `snapraid` parity syncs are scheduled — data added since the last sync is unprotected until the next sync runs.
+The 14TB data drives (`/mnt/disk1`, `/mnt/disk2`, ext4) are pooled with `mergerfs` at `/mnt/data`.
+- **No parity:** SnapRAID is not installed. The pool holds only re-downloadable movies and shows, so a failed drive means re-downloading its files. That was a deliberate decision on 2026-12-05.
+- **Irreplaceable data does not belong on the pool.** Service configs and databases live on the NVMe under `~/magi`.
+- **Full setup:** see `docs/setup-runbook.md` §1.5, which covers fstab, testing, the proof tests and the single-disk fallback.
+
+Rules that must hold:
+- `category.create` must stay non-path-preserving (`pfrd` or `mfs`). Any `ep*` policy breaks hardlinks between `torrents/` and `media/`, and Debian's default is `epmfs`.
+- The mergerfs fstab line uses `x-systemd.wanted-by=local-fs.target`, never `nofail`: mergerfs 2.40.2 rejects `nofail` as an unknown option.
+- The empty underlying mountpoints `/mnt/disk1`, `/mnt/disk2` and `/mnt/data` are `chattr +i`, so a missing mount can never be written to the boot drive.
+- Start or restart the pool with `sudo systemctl start mnt-data.mount`, not `sudo mount /mnt/data`. A sudo-started mergerfs lands in the calling user's cgroup and dies with that session.
+- Docker is ordered after the pool by `/etc/systemd/system/docker.service.d/10-wait-for-data.conf` (`After=` plus `Wants=mnt-data.mount`, ordering only, no `Requires`).
+- **Block device names are not stable on this host.** Use `/dev/disk/by-id/...` and UUIDs, never `sdX`.
+- Changes to fstab or boot ordering must pass `findmnt --verify` and `systemd-analyze verify /run/systemd/generator/<unit>` (by file path) before any reboot. Reboots happen only when the user is physically at the machine.
+
+### Host Services (outside Docker)
+
+- **claude-rc**: the Claude Code Remote Control server is supervised by the systemd *user* unit `~/.config/systemd/user/claude-rc.service`. It runs `~/bin/claude-rc.sh` in tmux session `claude`, restarts on exit and starts at boot (linger is enabled for gendo).
+- **Sudoers drop-ins for Claude** (NOPASSWD, narrow):
+  - `/etc/sudoers.d/90-claude-storage`: smartctl, wipefs, parted, mkfs.ext4, blkid, chattr, mount, umount, findmnt, chown, mkdir, cp, install, getfattr and `systemctl daemon-reload`.
+  - `/etc/sudoers.d/91-claude-mount`: `systemctl start mnt-data.mount`.
+  - Anything else needs the user's password.
+- **k3s** (`k3s.service`) is active on nerv. Its pods (coredns, local-path-provisioner, metrics-server) do not touch `/mnt`.
+- **Journal access**: gendo is not in `adm` or `systemd-journal`, so `journalctl` as gendo shows nothing from system units. Use `sudo journalctl ...`, or `systemctl show <unit> -p ...Timestamp...` for ordering checks.
 
 ### Configuration Pattern
 

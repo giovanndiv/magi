@@ -10,12 +10,24 @@
 - Add recyclarr to docker-compose.yml (image: ghcr.io/recyclarr/recyclarr:8, 
   user 1000:1000, RECYCLARR_CREATE_CONFIG=true)
 - Daily VPN restart cron: added via crontab -e as gendo (0 4 * * * docker restart vpn) ✓
-- Set up snapraid alongside mergerfs for parity protection on the 2x14TB drives
-- Get a second SSD for container config storage (current 128GB M.2 is OS + configs)
+- ~~Set up snapraid alongside mergerfs for parity protection~~: decided against (2026-12-05). The pool holds only re-downloadable media, so it is mergerfs-only with no parity. A failed drive means re-downloading its files.
+- **Replacement disk2** (warranty, pending): when it arrives, follow `docs/setup-runbook.md` §1.5 and `~/storage-rebuild-checkpoint.md`. In order: power off and install (confirm POST passes, no error 301); identify by serial; SMART baseline file plus long test (~24h); wipefs/parted/mkfs by by-id with label `disk2`; restore its fstab line with the NEW UUID and the two-branch mergerfs line (kept commented in /etc/fstab); verify (by file path), daemon-reload, mount, restart the pool via systemctl; re-run proof tests T1–T5. No data rebuild is needed: disk2 held no data when it failed. Restarting the pool needs either a sudoers rule for `systemctl restart mnt-data.mount` or a reboot while the user is at the machine.
+- **Larger boot NVMe (~1TB)** to replace the 128GB M.2, which holds the OS and every service config. This is where irreplaceable data (Immich photos, documents) should live rather than the media pool. Plan an offsite backup for it, since a single NVMe has no redundancy either. Migration needs a maintenance window: clone or reinstall, then restore `~/magi`.
+- **Back up `~/magi` (service configs and databases)**: the arr libraries, Jellyfin history and Vaultwarden data are all on the single NVMe. The only offsite backup today is vaultwarden-backup, and it is currently failing (next item).
+- **Fix vaultwarden-backup**: the rclone Google Drive remote fails with "couldn't find root directory ID", so the container restarts. rclone also warns that its shared Google Drive client_id is being retired during 2026; create your own client_id. Offsite Vaultwarden backups are probably not running.
+- **UPS for nerv**: a power outage on 2026-12-02 caused an unclean shutdown. disk1 came back clean, but the pool will hold real data soon.
+- **Storage rebuild follow-ups** (see `~/storage-rebuild-checkpoint.md`):
+  - Bring homepage back. It mounts /mnt/data, so the pool must be up.
+  - Data restore:
+    - Set Jellyfin libraries' real-time monitoring back to on, and delete `~/magi/jellyfin/ScheduledTasks/7738148f-fcd0-7979-c7ce-b148e06b3aed.js` to restore the default scan trigger.
+    - Deal with Seerr's Media Availability Sync (still enabled, daily 05:00) before recreating seerr.
+    - Recreate the removed storage containers: sonarr, sonarr-anime, radarr, radarr-anime, bazarr, qbittorrent, unpackerr, jellyfin, homepage and seerr; cross-seed only if its profile is re-enabled.
+- **Open question: USER_ID.** CLAUDE.md says USER_ID/GROUP_ID should match shinji, and the TRaSH chown example uses shinji. But `.env` has USER_ID=1000 (gendo), the pool roots are owned 1000:1000, and Known Issues → Permissions says containers run as gendo. Decide which is correct and fix the other.
+- Flaresolverr/Byparr healthcheck: the running container's healthcheck calls curl with a 15m interval (contradicts the wget convention and the "Byparr: removed broken compose healthcheck" note). Check what image and healthcheck are actually deployed.
 - Consider upgrading RAM from 16GB if running LLM (Ollama) in future
 - Autobrr IRC announce: configure DC and SP IRC announce in autobrr Settings → IRC. Then create filters routing TV/anime/movies to correct arr instances.
 - qBittorrent seeding rules: verify minimum seed time and ratio are set correctly for each private tracker category to avoid HnR violations on DC (5 days / 1.0) and SP (10 days / 1.0).
-- LVM restructure: reformat both 14TB drives as a single LVM logical volume for true 28TB single filesystem. Required for native hardlink support without workarounds. Schedule during maintenance window when no active seeding obligations. Process: back up media, wipe drives, create LVM volume, restore media, git clone stack, docker compose up. Current workaround (media moved to disk2) provides hardlinks within 14TB cap.
+- ~~LVM restructure~~: superseded (2026-11). The drives were rebuilt as a mergerfs pool with `category.create=pfrd`, which makes hardlinks work across both disks (proof tests T1–T5 passed). LVM is not needed.
 - Replace copies with hardlinks: run `hardlink -v /mnt/data/torrents /mnt/data/media` to convert existing duplicate files to hardlinks. Already run on May 20 2026 for existing library. Re-run after any bulk imports.
 - Traefik binds 0.0.0.0 on ports 80/443 and relies solely on ufw to block public access. An external test from a non-tailnet, non-LAN network (cellular, IPv6) confirmed the ports are NOT publicly reachable, so ufw is holding. But Docker is known to sometimes insert iptables rules that bypass ufw, and IPv6 is the likelier leak path. If any service ever appears reachable off-Tailscale, this is the first thing to re-check. Binding Traefik to the Tailscale interface would close it permanently, but hardcodes a Tailscale IP that can change and introduces a boot-ordering risk where Traefik fails to bind if Tailscale is not yet up.
 - apt upgrade on nerv — 103 packages pending, Debian bumped 13.4 to 13.5. Do during a maintenance window when cross-seed is idle and no seeding is at risk; check for a required reboot afterward and confirm the VPN container and qBittorrent come back healthy.
@@ -112,8 +124,11 @@
 
 ## Known Issues & Solutions
 
-### Hardlinks not working with mergerfs across drives
-mergerfs cannot create hardlinks across two different physical drives. Symptoms: `Cross-device link error` when running `ln` between `/mnt/data/torrents` and `/mnt/data/media`. Root cause: media was on disk1 and torrents on disk2. Fix applied May 20: moved media to disk2 so both torrents and media are on same physical drive. Hardlinks now work through mergerfs mount. Long term fix: reformat as LVM.
+### Hardlinks not working with mergerfs across drives (resolved 2026-11)
+Symptom: `Cross-device link error` on `ln` between `/mnt/data/torrents` and `/mnt/data/media`.
+- **Real root cause:** the old fstab line had no `category.create`, so Debian's default `epmfs` (path-preserving) applied. Path-preserving policies make link/rename fail when the target directory exists only on the other disk. The May 20 workaround (moving media to disk2) only hid this.
+- **Fix:** `category.create=pfrd`. mergerfs then clones the target path onto the source file's disk and links there. Proven by T1–T5 in `docs/setup-runbook.md` §1.5.6.
+- **Containers:** they must bind `/mnt/data` as ONE volume (`-v /mnt/data:/data`). Two separate binds of the same pool are two mounts, and hardlinks between them always fail.
 
 ### Hardlink setup
 For hardlinks to work, both the download client and arr apps must share the same filesystem. The TRaSH guide recommends qBittorrent mount as `/data/torrents` and arr apps as `/data`. This works only if torrents and media are on the same underlying physical drive. The upstream compose (`${DOWNLOAD_ROOT}:/data/torrents`) is correct per TRaSH — the issue was drive layout not volume mounts.
@@ -166,8 +181,7 @@ For hardlinks to work, both the download client and arr apps must share the same
 - **Verizon FiOS router DNS locked down** — cannot set custom DNS at router level.
   Workaround: set DNS manually per device to server LAN IP (192.168.x.x).
   Long term fix: put own router behind Verizon box in IP passthrough mode.
-- **mergerfs mount drops if user sessions terminated abruptly**:
-  `sudo fusermount -uz /mnt/data && sudo umount -f /mnt/data && sudo mount /mnt/data`
+- **mergerfs mount drops if user sessions terminated abruptly**: likely root cause found in 2026-12. A pool started with `sudo mount /mnt/data` from a login or tmux session runs its mergerfs daemon in that user's cgroup, because sudo's PAM has no pam_systemd, so it dies with the session. Start or restart it with `sudo systemctl start mnt-data.mount` instead; check with `cat /proc/$(pgrep -x mergerfs)/cgroup`, which should show `system.slice/mnt-data.mount`. Old recovery, if it's already dropped: `sudo umount /mnt/data` (or `sudo fusermount -uz /mnt/data`), then `sudo systemctl start mnt-data.mount`.
 - **COMPOSE_FILE must explicitly include docker-compose.override.yml** — Docker does
   not auto-load the override file when COMPOSE_FILE is set in .env. Always include:
   `COMPOSE_FILE=docker-compose.yml:adguardhome/docker-compose.yml:docker-compose.override.yml`
@@ -317,7 +331,7 @@ git push origin --delete feat/your-feature
 - Media: `/mnt/data/media/{movies,tv,anime,music}`
 - Downloads: `/mnt/data/torrents/{movies,tv,anime}`
 - Ratio building downloads: `/mnt/data/torrents/ratio-building`
-- Drives: `/mnt/disk1` (sda), `/mnt/disk2` (sdb), merged at `/mnt/data`
+- Drives: `/mnt/disk1`, `/mnt/disk2` (ext4, labels disk1/disk2), merged at `/mnt/data`. sdX names change between boots; use by-id and UUID.
 - Samba share: `\\<tailscale-ip>\geofront` → `/mnt/data`
 
 ### Container UID Notes
