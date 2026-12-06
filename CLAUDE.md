@@ -257,7 +257,7 @@ Rules that must hold:
   - `/etc/sudoers.d/90-claude-storage`: smartctl, wipefs, parted, mkfs.ext4, blkid, chattr, mount, umount, findmnt, chown, mkdir, cp, install, getfattr and `systemctl daemon-reload`.
   - `/etc/sudoers.d/91-claude-mount`: `systemctl start mnt-data.mount`.
   - Anything else needs the user's password.
-- **k3s** (`k3s.service`) is active on nerv. Its pods (coredns, local-path-provisioner, metrics-server) do not touch `/mnt`.
+- **k3s: removed 2026-12-05** (T-0087 decision D-1). It had been idle for 171 days with only system pods (no workloads, volumes, Helm charts or ingresses), its admin kubeconfig was world-readable (mode 644, root-equivalent), and its API (:6443) and kubelet (:10250) listened on all interfaces. It was uninstalled with the official `k3s-uninstall.sh`. Docker, Traefik, ufw, Tailscale and the storage pool were verified unaffected. Docker Compose is the only deployment model. Leftover: `/etc/rancher/node` (root-only node password file, harmless; remove with sudo if desired).
 - **Journal access**: gendo is not in `adm` or `systemd-journal`, so `journalctl` as gendo shows nothing from system units. Use `sudo journalctl ...`, or `systemctl show <unit> -p ...Timestamp...` for ordering checks.
 - **Service secrets via Vaultwarden**: Vaultwarden org `magi`, collection `services`, is shared between the user's account (Owner) and the service account `magi-agent@geo-front.net` (member, "Edit items"). The `bw` CLI on nerv runs as that service account.
   - **Store** service credentials there: tracker API keys, passkeys and RSS keys as hidden custom fields on the login item. Claude can then read and rotate them without the user pasting anything.
