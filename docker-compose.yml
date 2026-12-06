@@ -326,7 +326,7 @@ services:
       - flaresolverr
   autobrr:
     container_name: autobrr
-    image: ghcr.io/autobrr/autobrr:latest
+    image: ghcr.io/autobrr/autobrr:v1.92.0
     restart: always
     environment:
       - TZ=${TIMEZONE}
@@ -349,8 +349,11 @@ services:
       - homepage.widget.url=http://autobrr:7474/
       - homepage.widget.key=${AUTOBRR_API_KEY}
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://127.0.0.1:7474/api/healthz/liveness"]
+      # The image ships BusyBox wget but no curl.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7474/api/healthz/liveness"]
       interval: 1m
+      timeout: 10s
+      start_period: 30s
       retries: 10
   qbittorrent:
     image: lscr.io/linuxserver/qbittorrent:libtorrentv1-5.3.1_v1.2.20-ls146
