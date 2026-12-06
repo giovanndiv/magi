@@ -182,7 +182,9 @@ Each subdirectory also has its own `README.md` with service-specific notes.
 
 All containers share the `nerv` Docker network. Traefik routes all external traffic via subdomain routing — each service gets its own subdomain (e.g., `sonarr.geo-front.net`, `radarr.geo-front.net`). Homepage is served at `magi.geo-front.net`. A wildcard TLS certificate (`*.geo-front.net`) is issued via the Cloudflare DNS challenge so all subdomains share a single cert.
 
-**qBittorrent is special**: it runs on the `vpn` container's network (`network_mode: "service:vpn"`), so it can only reach the internet through the AirVPN WireGuard VPN via Gluetun. The VPN container must be healthy before qBittorrent starts. Homepage widgets for qBittorrent use `http://vpn:8080` (not `http://qbittorrent:8080`).
+**qBittorrent is special**: it runs on the `vpn` container's network (`network_mode: "service:vpn"`), so it can only reach the internet through the AirVPN WireGuard VPN via Gluetun. The VPN container must be healthy before qBittorrent starts. Anything that talks to qBittorrent (Homepage widgets, the arrs, autobrr, cross-seed) uses `http://vpn:8080`, never `http://qbittorrent:8080`.
+
+**Never `docker restart vpn` on its own.** qBittorrent shares the vpn container's network namespace and is not reattached when vpn restarts, so it sits with no network until autoheal restarts it (~10 min). Restart vpn, wait for it to be healthy, then restart qbittorrent. The daily 04:00 cron does exactly this (see `docs/setup-runbook.md` §3.9).
 
 ### Active Services
 
@@ -276,6 +278,19 @@ Any arr or autobrr that can reach an indexer while qBittorrent is down can still
 - **autobrr:** disable its filters in the UI (persists across reboots) before qBittorrent goes down, and stop the container.
 - **Do not** gate this on indexer EnableRss/EnableAutomaticSearch flags. Prowlarr FullSync rewrites them.
 - Never name private trackers in files. In tool output, select counts or flags, never indexer names or URLs (announce URLs contain passkeys).
+
+### PT ratio building (autobrr)
+
+Set up 2026-12-06 to build ratio on one PT by grabbing fresh freeleech releases.
+- **PT rules that shape the setup:** seed every torrent 240 hours or to 1.0 ratio, whichever comes first, or it is a hit-and-run. At a ratio of 0.5 or below the account has one download slot. DHT, PeX and Local Peer Discovery must be off.
+- **IRC:** the PT IRC network in autobrr must use Identification Mechanism **None**. SASL or NickServ there causes rapid connect/disconnect loops, and the PT has banned users for it. The bot joins only the PT's announce channel; never add it to any other channel.
+- **qBittorrent:** DHT, PeX and LPD are off globally. Global share limits are off, so nothing pauses or removes a torrent early. Category `pt-fl` saves to `/data/torrents/pt-fl` and has no limits. No arr watches it.
+- **autobrr:** filter `pt-freeleech` takes only that PT, freeleech only, 15–50 GB, 5 s delay, max 8 per day (rolling). Its action sends to qBittorrent in `pt-fl`, tag `autobrr`, with no ratio or seed limits. The qBittorrent client has rules on, max 1 active download.
+- **The PT's announces carry no size**, so autobrr fetches the `.torrent` to check size before matching.
+- **Keys:** the PT RSS key lives in Vaultwarden (`services` collection, PT item). The autobrr indexer only needs the RSS key, not the passkey or IRC key. If announces return "unregistered torrent pass", reset the passkey and RSS key on the site, update the vault, and update the autobrr indexer.
+- **autobrr API keys:** `.env` `AUTOBRR_API_KEY` is the Homepage key (scopes `filters:write`, `lists:invoke` only). A second key, "autobrr agent" in Vaultwarden, has read/write on filters, indexers, IRC and download clients, and read on releases. Download clients, indexers and IRC return 403 with the Homepage key.
+- **No cleanup yet** (backlog). Never remove a `pt-fl` torrent before 240 h seeded or ratio 1.0. A torrent that is announcing fine must not be deleted to "fix" a key change; edit its tracker URL instead.
+- **Storage runway:** ~11 TB above the 10% floor; 8/day × ~30 GB fills it in ~46 days with no cleanup.
 
 ### Upgrades and image pinning
 
