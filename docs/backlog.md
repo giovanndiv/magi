@@ -24,7 +24,7 @@
   and adguardhome/docker-compose.yml — done ✔
 - Add recyclarr to docker-compose.yml (image: ghcr.io/recyclarr/recyclarr:8, 
   user 1000:1000, RECYCLARR_CREATE_CONFIG=true)
-- Daily VPN restart cron: added via crontab -e as gendo (0 4 * * * docker restart vpn) ✓
+- Daily VPN restart cron ✓. Fixed 2026-12-06: it now restarts vpn, waits for healthy, then restarts qbittorrent (the old plain `docker restart vpn` left qBittorrent without network for ~10 min daily until autoheal). Possible later test: Gluetun's own health check (`HEALTH_RESTART_VPN=on`) may make the cron unnecessary; disable it for a week and watch Gluetun logs for internal "restarting VPN" events.
 - ~~Set up snapraid alongside mergerfs for parity protection~~: decided against (2026-12-05). The pool holds only re-downloadable media, so it is mergerfs-only with no parity. A failed drive means re-downloading its files.
 - **Replacement disk2** (warranty, pending): when it arrives, follow `docs/setup-runbook.md` §1.5 and `~/storage-rebuild-checkpoint.md`. In order: power off and install (confirm POST passes, no error 301); identify by serial; SMART baseline file plus long test (~24h); wipefs/parted/mkfs by by-id with label `disk2`; restore its fstab line with the NEW UUID and the two-branch mergerfs line (kept commented in /etc/fstab); verify (by file path), daemon-reload, mount, restart the pool via systemctl; re-run proof tests T1–T5. No data rebuild is needed: disk2 held no data when it failed. Restarting the pool needs either a sudoers rule for `systemctl restart mnt-data.mount` or a reboot while the user is at the machine.
 - **Back up `~/magi` (service configs and databases)**: the arr libraries, Jellyfin history and Vaultwarden data are all on the single NVMe. The only offsite backup today is vaultwarden-backup (Vaultwarden data only).
@@ -55,6 +55,7 @@
 - apt upgrade on nerv — 103 packages pending, Debian bumped 13.4 to 13.5. Do during a maintenance window when cross-seed is idle and no seeding is at risk; check for a required reboot afterward and confirm the VPN container and qBittorrent come back healthy.
 
 ### Services To Add
+- **PT ratio-building cleanup** (needed before raising autobrr's 8/day cap): remove `pt-fl` torrents only once seeded 240 h OR ratio >= 1.0, whichever first. Never earlier (hit-and-run). After a day of data, size the daily cap from real upload throughput, not storage.
 - **Cross-seed daemon mode**: the recovery run used a one-shot `dataDirs` search config. Strip `dataDirs` and switch cross-seed to daemon mode for ongoing cross-seeding of new downloads. When doing so, watch for injected torrents landing stopped/"done" and not announcing.
 - Immich: photo management, add when ready (note: needs ~3-4GB RAM, heaviest service)
 - Ollama + Open WebUI: local LLM, CPU only at 16GB RAM, expect ~5-10 tok/sec
@@ -139,9 +140,8 @@
 
 ## Maintenance
 
-- **VPN container scheduled restart**: Add a daily cron job on nerv to restart the vpn
-  container at 4am to prevent AirVPN WireGuard session stalling.
-  Command: `0 4 * * * docker restart vpn`
+- **VPN container scheduled restart**: daily cron on nerv at 4am to prevent AirVPN WireGuard
+  session stalling. It must restart qbittorrent after vpn is healthy (see runbook §3.9).
   Add via `crontab -e` as gendo on nerv. Also consider encoding in Ansible.
 
 ## Known Issues & Solutions
@@ -197,7 +197,7 @@ For hardlinks to work, both the download client and arr apps must share the same
   The arr apps connect internally via vpn:8080 and will fail if Server domains is restricted.
 - **AirVPN WireGuard session stalling**: VPN may appear connected but traffic stops
   after extended uptime. Workaround: restart vpn container manually with
-  `docker restart vpn`. Long term fix: daily cron restart at 4am (see Maintenance).
+  `docker restart vpn`, then `docker restart qbittorrent` once vpn is healthy. Long term fix: daily cron restart at 4am (see Maintenance).
 - **AdGuard port 68 conflicts with host dhcpcd** — removed ports 68/tcp and 68/udp
   from adguardhome/docker-compose.yml. AdGuard DHCP server disabled, DNS only.
 - **Verizon FiOS router DNS locked down** — cannot set custom DNS at router level.

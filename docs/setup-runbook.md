@@ -311,9 +311,14 @@ Media naming is handled directly in each arr instance Settings → Media Managem
 - Settings > Subtitles: enable Automatic Subtitles Synchronization
 
 ### 3.9 Daily VPN Restart Cron
+Works around AirVPN WireGuard sessions stalling after long uptime. qBittorrent shares the vpn
+container's network namespace and is not reattached when vpn restarts, so it must be restarted
+after vpn is healthy. A plain `docker restart vpn` leaves qBittorrent offline until autoheal
+catches it.
 ```bash
 crontab -e
-# Add: 0 4 * * * docker restart vpn
+# Add (one line):
+0 4 * * * docker restart vpn && timeout 300 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" vpn)" = healthy ]; do sleep 5; done' && docker restart qbittorrent
 ```
 
 ### 3.10 Seerr
