@@ -343,8 +343,8 @@ crontab -e
 
 ### 3.11 AdGuard DNS Wildcard Rewrite
 - Navigate to AdGuard → Filters → DNS Rewrites
-- Add rewrite: `*.geo-front.net` → `<server-lan-ip>` (server LAN IP)
-- This ensures all service subdomains resolve to LAN IP for local clients
+- Remove any LAN-address rewrite for `*.geo-front.net`. If a local override is needed, point it at the server’s AT-Field IPv4.
+- Follow [AT-Field deployment and acceptance](playbooks/AT_FIELD_WEB_ACCESS.md) for access on home Wi-Fi and remote networks.
 
 ### 3.12 Vaultwarden
 - Pre-create backup.env: `touch ~/magi/vaultwarden/backup.env`

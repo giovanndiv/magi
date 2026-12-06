@@ -120,7 +120,7 @@ Never assume file contents — always ask and provide the command.
 - **Machine hostname**: `nerv` (prompt: `shinji@nerv:~$`)
 - **Stack name**: `magi`
 - **Domain**: `geo-front.net`
-- **Remote access**: Tailscale, referred to as the **AT-Field** in comments and docs (A record points to Tailscale IP `100.x.x.x`; AdGuard Home rewrites to LAN IP for local access)
+- **Remote access**: Tailscale, referred to as the **AT-Field** in comments and docs (service names resolve to the AT-Field IPv4 on and off home Wi-Fi)
 - **Users**: `shinji` (standard, runs services), `gendo` (admin/sudo)
 - **Storage**: 2×14TB drives pooled with `mergerfs` (`category.create=pfrd`), **no parity** by choice; mounted at `/mnt/data`. As of 2026-12-05 the pool runs on disk1 only. disk2 failed SMART and a warranty replacement is pending. See Storage below.
 - **Boot drive**: 128GB NVMe (OS + all service configs under `~/magi`). A 1TB replacement is planned.
@@ -182,13 +182,9 @@ Each subdirectory also has its own `README.md` with service-specific notes.
 
 All containers share the `nerv` Docker network. Traefik routes all external traffic via subdomain routing — each service gets its own subdomain (e.g., `sonarr.geo-front.net`, `radarr.geo-front.net`). Homepage is served at `magi.geo-front.net`. A wildcard TLS certificate (`*.geo-front.net`) is issued via the Cloudflare DNS challenge so all subdomains share a single cert.
 
-**AT-Field allowlist (Traefik):** both entrypoints carry the `at-field@docker` ipAllowList middleware (defined in Traefik's labels): only `LAN_SUBNET` and `ATFIELD_SUBNET` (the Tailscale CGNAT /10) from `.env` get through; everything else gets 403. This is what lets the web UIs stay login-free on-network (the arrs' `DisabledForLocalAddresses`, Bazarr and Homepage without auth), with ufw as the outer layer. Facts it relies on (verified 2026-12-06):
-- IPv4 to published 80/443 is DNATed, so Traefik sees the real LAN or AT-Field client IP.
-- IPv6 (the services have no AAAA records) and requests from nerv to 127.0.0.1 go through docker-proxy and arrive as the nerv bridge gateway. That address is deliberately not allowlisted, so those get 403. To test from nerv itself, use `curl --resolve <host>:443:<LAN or AT-Field IP>`.
-- Service-to-service traffic uses container names (`http://sonarr:8989`) and never passes Traefik, so it is unaffected. A widget or app pointed at a `*.geo-front.net` URL from inside Docker will get 403; point it at the container name instead.
-- Traefik has a fixed address (`TRAEFIK_NERV_IP`) outside `NERV_DYNAMIC_RANGE` and within `NERV_SUBNET`. Changing bridge IPAM on an existing install requires a maintenance window to replace the network and reconnect its services.
-- The apex TLS router uses Traefik’s no-op service to retain wildcard certificate management. The API and dashboard are disabled. qBittorrent continues to require WebUI credentials through Traefik and from other containers.
-- Label or env changes here need `docker compose up -d --force-recreate traefik`.
+**AT-Field web access (owner decision, 2026-12-06 ET).** Use the AT-Field even on home Wi-Fi. Traefik publishes TCP 80/443 only on the host AT-Field IPv4. The tailnet policy grants authorized devices access, the host enforces ingress via `tailscale0`, and both Traefik entrypoints check the TCP source. Service DNS points to the AT-Field IPv4, including in AdGuard. The API/dashboard routes are retired. The static Traefik address is inside `NERV_SUBNET` and outside `NERV_DYNAMIC_RANGE`.
+
+Authorized AT-Field browsers use the arr and qBittorrent UIs without individual logins. Vaultwarden and Jellyfin keep their application authentication. Docker clients still use internal hostnames and API keys or qBittorrent credentials. See [AT-Field deployment and acceptance](docs/playbooks/AT_FIELD_WEB_ACCESS.md) for the policy, exact validation and rollback gates.
 
 **qBittorrent is special**: it runs on the `vpn` container's network (`network_mode: "service:vpn"`), so it can only reach the internet through the AirVPN WireGuard VPN via Gluetun. The VPN container must be healthy before qBittorrent starts. Anything that talks to qBittorrent (Homepage widgets, the arrs, autobrr, cross-seed) uses `http://vpn:8080`, never `http://qbittorrent:8080`.
 
@@ -409,7 +405,7 @@ Restart the container after creating the directory if it was already started.
 On first access, AdGuard Home presents a setup wizard:
 1. Complete the wizard (set admin credentials, choose listen interfaces)
 2. After setup, navigate to Filters → DNS blocklists and add desired blocklists
-3. After migrating to subdomain routing, the DNS rewrite must be a wildcard entry rather than a single root-domain entry. In Filters → DNS rewrites, add `*.geo-front.net` → LAN IP so that all service subdomains resolve correctly on the local network instead of routing over the AT-Field.
+3. After migrating to subdomain routing, the DNS rewrite must be a wildcard entry rather than a single root-domain entry. In Filters → DNS rewrites, remove an old LAN rewrite or point it to the AT-Field IPv4. Check resolution on Wi-Fi with the AT-Field enabled.
 
 ### 5. Samba — Set gendo's Samba Password
 
