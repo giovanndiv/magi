@@ -49,12 +49,14 @@ services:
       # Traefik through docker-proxy as the bridge gateway, which is deliberately
       # NOT listed, so they are refused.
       - "traefik.http.middlewares.at-field.ipallowlist.sourcerange=${LAN_SUBNET:?set LAN_SUBNET in .env},${ATFIELD_SUBNET:?set ATFIELD_SUBNET in .env}"
-      - "traefik.http.routers.wildcard-tls.rule=Host(`${BASE_HOSTNAME}`)"
+      # Retain the apex and wildcard ACME certificate without exposing the API.
+      - "traefik.http.routers.wildcard-tls.rule=Host(`${BASE_HOSTNAME}`) && Path(`/`)"
+      - "traefik.http.routers.wildcard-tls.entrypoints=web-secure"
       - "traefik.http.routers.wildcard-tls.tls=true"
       - "traefik.http.routers.wildcard-tls.tls.certresolver=myresolver"
       - "traefik.http.routers.wildcard-tls.tls.domains[0].main=${BASE_HOSTNAME}"
       - "traefik.http.routers.wildcard-tls.tls.domains[0].sans=*.${BASE_HOSTNAME}"
-      - "traefik.http.routers.wildcard-tls.service=api@internal"
+      - "traefik.http.routers.wildcard-tls.service=noop@internal"
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--ping"]
       interval: 1m
@@ -752,3 +754,8 @@ services:
 networks:
   default:
     name: nerv
+    ipam:
+      config:
+        - subnet: ${NERV_SUBNET:-172.18.0.0/16}
+          # Keep dynamic addresses away from the static Traefik endpoint.
+          ip_range: ${NERV_DYNAMIC_RANGE:-172.18.0.0/24}

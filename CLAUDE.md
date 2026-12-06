@@ -186,7 +186,8 @@ All containers share the `nerv` Docker network. Traefik routes all external traf
 - IPv4 to published 80/443 is DNATed, so Traefik sees the real LAN or AT-Field client IP.
 - IPv6 (the services have no AAAA records) and requests from nerv to 127.0.0.1 go through docker-proxy and arrive as the nerv bridge gateway. That address is deliberately not allowlisted, so those get 403. To test from nerv itself, use `curl --resolve <host>:443:<LAN or AT-Field IP>`.
 - Service-to-service traffic uses container names (`http://sonarr:8989`) and never passes Traefik, so it is unaffected. A widget or app pointed at a `*.geo-front.net` URL from inside Docker will get 403; point it at the container name instead.
-- Traefik has a fixed address (`TRAEFIK_NERV_IP`) so qBittorrent can trust it as its only reverse proxy.
+- Traefik has a fixed address (`TRAEFIK_NERV_IP`) outside `NERV_DYNAMIC_RANGE` and within `NERV_SUBNET`. Changing bridge IPAM on an existing install requires a maintenance window to replace the network and reconnect its services.
+- The apex TLS router uses Traefik’s no-op service to retain wildcard certificate management. The API and dashboard are disabled. qBittorrent continues to require WebUI credentials through Traefik and from other containers.
 - Label or env changes here need `docker compose up -d --force-recreate traefik`.
 
 **qBittorrent is special**: it runs on the `vpn` container's network (`network_mode: "service:vpn"`), so it can only reach the internet through the AirVPN WireGuard VPN via Gluetun. The VPN container must be healthy before qBittorrent starts. Anything that talks to qBittorrent (Homepage widgets, the arrs, autobrr, cross-seed) uses `http://vpn:8080`, never `http://qbittorrent:8080`.
