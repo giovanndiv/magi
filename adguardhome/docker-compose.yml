@@ -27,6 +27,7 @@ services:
           "ip addr show | grep -F '10.0.0.10' >/dev/null && wget -qO /dev/null http://127.0.0.1:3000",
         ]
       interval: 1m
+      timeout: 10s
       retries: 10
       start_period: 30s
     networks:

@@ -42,6 +42,8 @@ services:
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--ping"]
       interval: 1m
+      timeout: 10s
+      start_period: 30s
       retries: 10
   sonarr:
     image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls8
@@ -55,8 +57,10 @@ services:
       - ${DATA_ROOT}:/data
     restart: always
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://127.0.0.1:8989/ping"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8989/ping"]
       interval: 1m
+      timeout: 10s
+      start_period: 5m
       retries: 10
     labels:
       - traefik.enable=true
@@ -85,8 +89,10 @@ services:
       - ${DATA_ROOT}:/data
     restart: always
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://127.0.0.1:7878/ping"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7878/ping"]
       interval: 1m
+      timeout: 10s
+      start_period: 5m
       retries: 10
     labels:
       - traefik.enable=true
@@ -115,8 +121,10 @@ services:
       - ${DATA_ROOT}:/data
     restart: always
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://127.0.0.1:8990/ping"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8990/ping"]
       interval: 1m
+      timeout: 10s
+      start_period: 5m
       retries: 10
     labels:
       - traefik.enable=true
@@ -145,8 +153,10 @@ services:
       - ${DATA_ROOT}:/data
     restart: always
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://127.0.0.1:7979/ping"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7979/ping"]
       interval: 1m
+      timeout: 10s
+      start_period: 5m
       retries: 10
     labels:
       - traefik.enable=true
@@ -207,8 +217,10 @@ services:
       - ${DATA_ROOT}:/data
     restart: always
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://127.0.0.1:6767/ping"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:6767/ping"]
       interval: 1m
+      timeout: 10s
+      start_period: 5m
       retries: 10
     labels:
       - traefik.enable=true
@@ -267,8 +279,10 @@ services:
       - ${CONFIG_ROOT:-.}/prowlarr:/config
     restart: always
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://127.0.0.1:9696/ping"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9696/ping"]
       interval: 1m
+      timeout: 10s
+      start_period: 5m
       retries: 10
     labels:
       - traefik.enable=true
@@ -369,9 +383,11 @@ services:
       - ${DOWNLOAD_ROOT}:/data/torrents
     restart: always
     healthcheck:
-      test:
-        ["CMD", "curl", "--fail", "http://127.0.0.1:8080", "https://google.com"]
+      # The second request checks internet egress through the VPN namespace.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080 && wget -q -O /dev/null https://google.com"]
       interval: 1m
+      timeout: 20s
+      start_period: 1m
       retries: 10
     network_mode: "service:vpn"
     depends_on:
@@ -419,6 +435,7 @@ services:
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/v1/vpn/status"]
       interval: 30s
+      timeout: 5s
       retries: 10
       start_period: 15s
   cross-seed:
@@ -571,8 +588,12 @@ services:
       - "1900:1900/udp"
     restart: always
     healthcheck:
-      test: ["CMD", "curl", "--fail", "http://127.0.0.1:8096/health"]
+      # The Jellyfin image (Ubuntu) has curl but no wget. The long start_period
+      # keeps autoheal from killing Jellyfin during long database migrations.
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8096/health"]
       interval: 1m
+      timeout: 10s
+      start_period: 10m
       retries: 10
     labels:
       - traefik.enable=true
