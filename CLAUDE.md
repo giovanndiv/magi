@@ -290,6 +290,13 @@ Any arr or autobrr that can reach an indexer while qBittorrent is down can still
   - Watch the logs until "Startup complete".
   - Resume autoheal only once health is `healthy 0`.
 
+### Quality size ceilings
+
+- The 1080p max sizes are listed in `docs/backlog.md` (set 2026-12-06 from real release samples).
+- Sonarr measures size against the **episode's own runtime**, not the series runtime. For season packs it uses the summed runtime of the season's episodes. Measure samples the same way.
+- Before changing a ceiling, sample real releases through the arr's interactive-search list endpoint (`GET /api/v3/release`). It lists results without grabbing. Never call grab or push endpoints while grab safety is in force.
+- Profilarr v1 does not manage quality definitions here. If Profilarr v2 is set to sync later, check it does not overwrite these values.
+
 ### Configuration Pattern
 
 - All service configs are stored under `$CONFIG_ROOT` (default: `.`), e.g., `./sonarr/`, `./radarr/`
