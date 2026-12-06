@@ -182,6 +182,13 @@ Each subdirectory also has its own `README.md` with service-specific notes.
 
 All containers share the `nerv` Docker network. Traefik routes all external traffic via subdomain routing — each service gets its own subdomain (e.g., `sonarr.geo-front.net`, `radarr.geo-front.net`). Homepage is served at `magi.geo-front.net`. A wildcard TLS certificate (`*.geo-front.net`) is issued via the Cloudflare DNS challenge so all subdomains share a single cert.
 
+**AT-Field allowlist (Traefik):** both entrypoints carry the `at-field@docker` ipAllowList middleware (defined in Traefik's labels): only `LAN_SUBNET` and `ATFIELD_SUBNET` (the Tailscale CGNAT /10) from `.env` get through; everything else gets 403. This is what lets the web UIs stay login-free on-network (the arrs' `DisabledForLocalAddresses`, Bazarr and Homepage without auth), with ufw as the outer layer. Facts it relies on (verified 2026-12-06):
+- IPv4 to published 80/443 is DNATed, so Traefik sees the real LAN or AT-Field client IP.
+- IPv6 (the services have no AAAA records) and requests from nerv to 127.0.0.1 go through docker-proxy and arrive as the nerv bridge gateway. That address is deliberately not allowlisted, so those get 403. To test from nerv itself, use `curl --resolve <host>:443:<LAN or AT-Field IP>`.
+- Service-to-service traffic uses container names (`http://sonarr:8989`) and never passes Traefik, so it is unaffected. A widget or app pointed at a `*.geo-front.net` URL from inside Docker will get 403; point it at the container name instead.
+- Traefik has a fixed address (`TRAEFIK_NERV_IP`) so qBittorrent can trust it as its only reverse proxy.
+- Label or env changes here need `docker compose up -d --force-recreate traefik`.
+
 **qBittorrent is special**: it runs on the `vpn` container's network (`network_mode: "service:vpn"`), so it can only reach the internet through the AirVPN WireGuard VPN via Gluetun. The VPN container must be healthy before qBittorrent starts. Anything that talks to qBittorrent (Homepage widgets, the arrs, autobrr, cross-seed) uses `http://vpn:8080`, never `http://qbittorrent:8080`.
 
 **Never `docker restart vpn` on its own.** qBittorrent shares the vpn container's network namespace and is not reattached when vpn restarts, so it sits with no network until autoheal restarts it (~10 min). Restart vpn, wait for it to be healthy, then restart qbittorrent. The daily 04:00 cron does exactly this (see `docs/setup-runbook.md` §3.9).

@@ -17,6 +17,12 @@ services:
       - --entrypoints.web.http.redirections.entryPoint.to=web-secure
       - --entrypoints.web.http.redirections.entryPoint.scheme=https
       - --entrypoints.web.http.redirections.entrypoint.permanent=true
+      # AT-Field: every router on both entrypoints (including the http->https
+      # redirect) only answers LAN and AT-Field (Tailscale) source IPs; anything
+      # else gets 403. Defense in depth behind ufw, so web UIs can stay login-free
+      # on-network. The middleware is defined in the labels below.
+      - --entrypoints.web.http.middlewares=at-field@docker
+      - --entrypoints.web-secure.http.middlewares=at-field@docker
       - --certificatesresolvers.myresolver.acme.dnschallenge=${DNS_CHALLENGE:-true}
       - --certificatesresolvers.myresolver.acme.dnschallenge.provider=${DNS_CHALLENGE_PROVIDER:-cloudflare}
       - --certificatesresolvers.myresolver.acme.dnschallenge.resolvers=1.1.1.1:53,8.8.8.8:53
@@ -31,8 +37,18 @@ services:
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
     extra_hosts:
       - host.docker.internal:172.17.0.1
+    # Fixed address on nerv so qBittorrent can trust exactly this proxy
+    # (web_ui_reverse_proxies_list) instead of the whole Docker subnet.
+    networks:
+      default:
+        ipv4_address: ${TRAEFIK_NERV_IP:?set TRAEFIK_NERV_IP in .env}
     labels:
       - traefik.enable=true
+      # Matches the TCP source address only (no ipStrategy), so a spoofed
+      # X-Forwarded-For cannot pass. IPv6 clients and host-loopback requests reach
+      # Traefik through docker-proxy as the bridge gateway, which is deliberately
+      # NOT listed, so they are refused.
+      - "traefik.http.middlewares.at-field.ipallowlist.sourcerange=${LAN_SUBNET:?set LAN_SUBNET in .env},${ATFIELD_SUBNET:?set ATFIELD_SUBNET in .env}"
       - "traefik.http.routers.wildcard-tls.rule=Host(`${BASE_HOSTNAME}`)"
       - "traefik.http.routers.wildcard-tls.tls=true"
       - "traefik.http.routers.wildcard-tls.tls.certresolver=myresolver"
