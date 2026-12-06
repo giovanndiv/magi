@@ -1,6 +1,6 @@
 services:
   vaultwarden:
-    image: ghcr.io/dani-garcia/vaultwarden:latest
+    image: ghcr.io/dani-garcia/vaultwarden:1.37.5
     container_name: vaultwarden
     restart: always
     volumes:
@@ -30,7 +30,8 @@ services:
       - vaultwarden
 
   vaultwarden-backup:
-    image: ghcr.io/adrienpoupa/rclone-backup:latest
+    # No versioned tag matches the running build, so this is pinned by digest.
+    image: ghcr.io/adrienpoupa/rclone-backup:latest@sha256:6dfb4ff6bc88c10e5a00d0bc5fe9e6069913c3309cc4e4690df468e198099f41
     container_name: vaultwarden-backup
     restart: always
     env_file:
