@@ -341,8 +341,9 @@ Services expose themselves to Homepage via Docker labels (`homepage.group`, `hom
 This script automates first-run configuration:
 1. Reads API keys from each *arr app's `config.xml` and writes them to `.env`
 2. Clears the URL base in each *arr app's `config.xml` (originally SET URL bases; updated after migrating to subdomain routing to CLEAR them instead — do not re-add URL base setting logic)
-3. Sets qBittorrent's WebUI password to `adminadmin`
-4. Restarts affected containers
+3. Restarts affected containers
+
+It does **not** touch qBittorrent (it used to reset the WebUI password to the default; removed 2026-12-06). The WebUI password is a generated 32-character password stored in Vaultwarden (org `magi`, collection `services`, item "qBittorrent WebUI", user `admin`) and mirrored to `.env` `QBITTORRENT_PASSWORD`. Its consumers are the arrs' qBittorrent download clients, autobrr's qBittorrent client, the homepage widget (label, so `--force-recreate` qbittorrent after changing it) and cross-seed's `torrentClients` in the untracked `cross-seed/config.js`. Rotate it in all of those places.
 
 ### Environment
 
