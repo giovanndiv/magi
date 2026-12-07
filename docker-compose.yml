@@ -475,6 +475,86 @@ services:
       timeout: 5s
       retries: 10
       start_period: 15s
+  #
+  # nerv-vpn: an AT-Field exit node that egresses via AirVPN. tailscaled runs in
+  # userspace (netstack) mode inside the vpn (Gluetun) network namespace, so
+  # every outbound connection it makes for exit-node clients is an ordinary
+  # socket in that namespace and is subject to Gluetun's kill-switch firewall.
+  # No kernel forwarding, no /dev/net/tun, no NET_ADMIN. If the tunnel is
+  # down, exit traffic fails closed.
+  #
+  # Never `docker restart vpn` alone: like qbittorrent, this container loses its
+  # network when vpn restarts. Restart vpn, wait for healthy, then restart
+  # qbittorrent AND nerv-vpn-ts (daily 04:00 cron does this).
+  #
+  # SECURITY: in userspace mode, TCP/UDP sent to this node's own AT-Field IP is
+  # proxied to 127.0.0.1:<port> in the vpn namespace (Gluetun control server
+  # :8000, health :9999, DNS :53, qBittorrent :8080 with bypass_local_auth).
+  # The tailnet policy MUST grant no inbound ports to tag:nerv-vpn
+  # (see CLAUDE.md "AT-Field exit nodes"). Do not use --shields-up: it also drops
+  # exit-node traffic.
+  tailscale-vpn:
+    # Pinned. v1.104.7 == :stable on 2026-12-07 (index digest
+    # sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4),
+    # same version as the host tailscaled.
+    image: tailscale/tailscale:v1.104.7
+    container_name: nerv-vpn-ts
+    network_mode: "service:vpn"
+    depends_on:
+      vpn:
+        condition: service_healthy
+    env_file:
+      # Holds only TS_AUTHKEY=<tagged, pre-approved, non-ephemeral, one-off key>.
+      # Mode 600, gitignored (/tailscale-vpn/). required: false so a missing
+      # file never breaks `docker compose config` for the whole stack.
+      # Delete the key line after the first successful login (state persists).
+      - path: ${CONFIG_ROOT:-.}/tailscale-vpn/authkey.env
+        required: false
+    environment:
+      - TS_HOSTNAME=nerv-vpn
+      - TS_STATE_DIR=/var/lib/tailscale
+      - TS_USERSPACE=true
+      # Log in only when there is no saved state, so restarts never need the key.
+      - TS_AUTH_ONCE=true
+      # Do not take tailnet DNS. tailscaled (and the exit-node DNS it serves to
+      # clients) then resolves via this namespace's resolv.conf = 127.0.0.1,
+      # i.e. Gluetun's DoT resolver through the tunnel.
+      - TS_ACCEPT_DNS=false
+      - TS_EXTRA_ARGS=--advertise-exit-node --advertise-tags=tag:nerv-vpn
+      # Health endpoint on loopback only (default is [::]:9002, which would be
+      # reachable from the whole nerv Docker network via vpn:9002).
+      - TS_ENABLE_HEALTH_CHECK=true
+      - TS_LOCAL_ADDR_PORT=127.0.0.1:9002
+      # Optional, for direct (non-relayed) connections: forward a second AirVPN
+      # port, add it to the vpn service's FIREWALL_VPN_INPUT_PORTS, then set
+      # TS_TAILSCALED_EXTRA_ARGS=--port=<that port>. Not used today.
+      - TZ=${TIMEZONE}
+    volumes:
+      - ${CONFIG_ROOT:-.}/tailscale-vpn/state:/var/lib/tailscale
+    restart: always
+    healthcheck:
+      # 1) /healthz: 200 once the node has an AT-Field IP (503 before login).
+      # 2) Gluetun's health server (127.0.0.1:9999, loopback-only, no auth by
+      #    design) proves this container is still in the LIVE vpn namespace and
+      #    the tunnel is healthy. It fails if vpn was restarted underneath us,
+      #    so autoheal reattaches it, as with qbittorrent. Not the control
+      #    server :8000: Gluetun is moving all of its routes behind auth.
+      #    The image has busybox wget.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9002/healthz && wget -q -O /dev/null http://127.0.0.1:9999"]
+      interval: 1m
+      timeout: 20s
+      start_period: 1m
+      retries: 10
+    labels:
+      - com.centurylinklabs.watchtower.depends-on=vpn
+      # No Traefik labels: nothing here is web-exposed.
+      # Homepage (optional, link only; no widget exists for Tailscale nodes):
+      # - homepage.group=Download
+      # - homepage.name=nerv-vpn exit node
+      # - homepage.icon=tailscale.png
+      # - homepage.description=AT-Field exit node via AirVPN
+    profiles:
+      - exit-node
   cross-seed:
     image: ghcr.io/cross-seed/cross-seed:6.13.9
     container_name: cross-seed

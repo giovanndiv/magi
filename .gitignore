@@ -66,3 +66,4 @@ magi.code-workspace
 
 # General
 .DS_Store
+/tailscale-vpn/

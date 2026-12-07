@@ -188,7 +188,7 @@ Authorized owner browsers use the arr and qBittorrent UIs without individual log
 
 **qBittorrent is special**: it runs on the `vpn` container's network (`network_mode: "service:vpn"`), so it can only reach the internet through the AirVPN WireGuard VPN via Gluetun. The VPN container must be healthy before qBittorrent starts. Anything that talks to qBittorrent (Homepage widgets, the arrs, autobrr, cross-seed) uses `http://vpn:8080`, never `http://qbittorrent:8080`.
 
-**Never `docker restart vpn` on its own.** qBittorrent shares the vpn container's network namespace and is not reattached when vpn restarts, so it sits with no network until autoheal restarts it (~10 min). Restart vpn, wait for it to be healthy, then restart qbittorrent. The daily 04:00 cron does exactly this (see `docs/setup-runbook.md` §3.9).
+**Never `docker restart vpn` on its own.** qBittorrent shares the vpn container's network namespace and is not reattached when vpn restarts, so it sits with no network until autoheal restarts it (~10 min). The same goes for `nerv-vpn-ts` (the AirVPN exit node, profile `exit-node`). Restart vpn, wait for it to be healthy, then restart qbittorrent and nerv-vpn-ts. The daily 04:00 cron does exactly this (see `docs/setup-runbook.md` §3.9).
 
 ### Active Services
 
@@ -283,6 +283,15 @@ Any arr or autobrr that can reach an indexer while qBittorrent is down can still
 - **autobrr:** disable its filters in the UI (persists across reboots) before qBittorrent goes down, and stop the container.
 - **Do not** gate this on indexer EnableRss/EnableAutomaticSearch flags. Prowlarr FullSync rewrites them.
 - Never name private trackers in files. In tool output, select counts or flags, never indexer names or URLs (announce URLs contain passkeys).
+
+### AT-Field exit nodes
+
+- **nerv** (host tailscaled, `tailscale set --advertise-exit-node`): traffic exits via the home ISP (home IP). For streaming and "look like home".
+- **nerv-vpn** (container `nerv-vpn-ts`, compose profile `exit-node`): Tailscale in userspace mode inside the vpn (Gluetun) network namespace, tag `tag:nerv-vpn`. Exit traffic leaves via AirVPN under Gluetun's kill switch and fails closed if the tunnel is down. Its auth key lives in Vaultwarden (`services`, "tailscale nerv-vpn authkey"); state in `tailscale-vpn/` (gitignored).
+- The tailnet policy must grant **no inbound ports** to `tag:nerv-vpn`: in userspace mode its own tailnet IP proxies to 127.0.0.1 in the vpn namespace (Gluetun control :8000, qBittorrent :8080 with localhost bypass). Never use `--shields-up` on it (it also drops exit traffic).
+- Who may use exit nodes is set by the tailnet policy (today: owner devices only). Before granting exit use to `tag:limited`, scope the host ufw rules on `tailscale0` to the AT-Field IP: through the host **nerv** exit node, exit clients can reach nerv's own global IPv6.
+- Deploy/re-key nerv-vpn: write `TS_AUTHKEY=` from Vaultwarden into `tailscale-vpn/authkey.env` (mode 600), add `exit-node` to `COMPOSE_PROFILES`, `docker compose up -d tailscale-vpn`. After the first login, delete the key line and `docker compose up -d --force-recreate tailscale-vpn` so the key is no longer in the container config (state persists).
+- Leak test after any change: client on nerv-vpn shows the AirVPN IP and non-ISP DNS (ipleak.net); client on nerv shows the home IP.
 
 ### PT ratio building (autobrr)
 
