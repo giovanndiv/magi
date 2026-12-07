@@ -37,3 +37,12 @@ You can test your backup manually with:
 ```shell
 docker compose run --rm -it vaultwarden-backup backup
 ```
+
+## Restoring from a backup zip
+
+Each `backup.<date>.zip` (password: `ZIP_PASSWORD`, kept off-server in the owner's password manager and on paper) holds:
+
+- `db.<date>.sqlite3`: a consistent SQLite `.backup` copy. **Restore the database from this file.**
+- `vw-data.<date>.tar`: the whole data folder (`rsa_key.pem`, `config.json`, `attachments/`, `sends/`, icon cache). Its `db.sqlite3`, `-wal` and `-shm` are a live copy taken mid-write: do not restore them.
+
+Restore: stop `vaultwarden`, extract the tar into `vaultwarden/vw-data/`, delete `db.sqlite3-wal` and `db.sqlite3-shm`, copy `db.<date>.sqlite3` over `db.sqlite3`, then start `vaultwarden`. Keeping `rsa_key.pem` means clients stay logged in.
