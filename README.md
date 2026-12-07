@@ -227,12 +227,6 @@ then set it in `.env`'s `QBITTORRENT_PASSWORD` variable.
 
 Do not enable `Bypass authentication for clients in whitelisted IP subnets` for the Docker subnet: Traefik is on that subnet, so the API would be reachable without a login. In this stack the password is kept in Vaultwarden ("qBittorrent WebUI") and mirrored to `.env`.
 
-```
-192.168.0.0/16
-127.0.0.0/8
-172.17.0.0/16
-```
-
 Set the default save path to `/data/torrents` in Settings, and restrict the network interface to WireGuard (`wg0`).
 
 To use the VueTorrent WebUI just go to `qBittorrent`, `Options`, `Web UI`, `Use Alternative WebUI`, and enter `/vuetorrent`. Special thanks to gabe565 for the easy enablement with (https://github.com/gabe565/linuxserver-mod-vuetorrent).
@@ -371,7 +365,7 @@ module.exports = {
   ],
   sonarr: ["http://sonarr:8989/sonarr?apikey=<api_key>"],
   radarr: ["http://radarr:7878/radarr?apikey=<api_key>"],
-  torrentClients: ["qbittorrent:http://admin:<url_encoded_password>@vpn:8080"],
+  torrentClients: ["qbittorrent:http://admin:<url_encoded_password>@vpn:8080"], // special characters in the password must be percent-encoded
   linkDirs: ["/data/torrents"],
   ...
 }

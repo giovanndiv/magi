@@ -260,7 +260,7 @@ grep "_API_KEY" .env  # verify keys populated
 - Tools > Options > Downloads: set default save path to `/data/torrents`
 - Tools > Options > Web UI: leave "Bypass authentication for clients in whitelisted IP subnets" **off** (the Docker subnet includes Traefik, so it would expose the API without a login). Localhost bypass may stay on as break-glass.
 - Tools > Options > Connection: set listening port to <airvpn-forwarded-port> (AirVPN forwarded port)
-- Mirror the password to `.env` `QBITTORRENT_PASSWORD`, then `docker compose up -d --force-recreate qbittorrent` so the homepage widget label picks it up
+- Mirror the password to `.env` `QBITTORRENT_PASSWORD`, then `docker compose up -d --force-recreate qbittorrent` so the homepage widget label picks it up (recreate qbittorrent only; never restart `vpn` on its own, see CLAUDE.md Networking)
 - The same password goes into the arrs' download clients (§3.5), autobrr's qBittorrent client and cross-seed's `torrentClients` (`qbittorrent:http://admin:<url-encoded password>@vpn:8080` in `cross-seed/config.js`)
 
 ### 3.4 Prowlarr
