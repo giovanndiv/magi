@@ -50,6 +50,13 @@
   when: claude_rc_enabled | bool
   register: host_services_claude_rc_unit
 
+# enable-linger starts the user manager asynchronously on a fresh host.
+- name: Wait for gendo's user manager
+  ansible.builtin.wait_for:
+    path: "/run/user/{{ ansible_facts.getent_passwd.gendo[1] }}/systemd/private"
+    timeout: 30
+  when: claude_rc_enabled | bool and not ansible_check_mode
+
 - name: Enable and start claude-rc (user unit)
   ansible.builtin.systemd_service:
     name: claude-rc.service
@@ -80,7 +87,7 @@
   ansible.builtin.assert:
     that:
       - >-
-        item.job not in host_services_crontab.stdout_lines
+        item.job not in host_services_crontab.stdout
         or ('#Ansible: ' ~ item.name) in host_services_crontab.stdout_lines
     fail_msg: >-
       gendo's crontab already has the "{{ item.name }}" job without its

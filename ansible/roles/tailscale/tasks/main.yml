@@ -2,11 +2,11 @@
 - name: Download Tailscale install script
   ansible.builtin.get_url:
     url: https://tailscale.com/install.sh
-    dest: /tmp/tailscale-install.sh
+    dest: /root/tailscale-install.sh
     mode: "0755"
 
 - name: Run Tailscale install script
-  ansible.builtin.command: /tmp/tailscale-install.sh
+  ansible.builtin.command: /root/tailscale-install.sh
   args:
     creates: /usr/bin/tailscale
 

@@ -5,4 +5,4 @@
 # Kept here, not in tracked vars, because gitleaks rejects RFC1918 literals.
 
 [nerv]
-nerv ansible_host=192.168.x.x ansible_user=gendo ansible_become_password="{{ vault_become_password }}" traefik_nerv_ip=SET_ME
+nerv ansible_host=192.168.x.x ansible_user=gendo ansible_become_password="{{ vault_become_password }}" traefik_nerv_ip=

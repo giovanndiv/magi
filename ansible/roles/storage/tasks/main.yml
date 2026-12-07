@@ -20,12 +20,13 @@
     that:
       - storage_enabled_disks | length > 0
       - storage_enabled_disks | rejectattr('uuid') | rejectattr('by_id') | list | length == 0
+      - not (format_drives | bool) or (storage_enabled_disks | rejectattr('by_id') | list | length == 0)
       - mergerfs_options | select('match', '^category\.create=(pfrd|mfs)$') | list | length == 1
       - mergerfs_options | select('match', '^nofail$') | list | length == 0
       - "'x-systemd.wanted-by=local-fs.target' in mergerfs_options"
     fail_msg: >-
       Storage vars break a CLAUDE.md rule: every enabled disk needs a uuid (or
-      by_id), category.create must be pfrd or mfs (never ep*), and the mergerfs
+      by_id), format_drives needs by_id on every enabled disk, category.create must be pfrd or mfs (never ep*), and the mergerfs
       line must use x-systemd.wanted-by=local-fs.target and never nofail.
     quiet: true
 
