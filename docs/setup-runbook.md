@@ -320,7 +320,7 @@ catches it.
 ```bash
 crontab -e
 # Add (one line):
-0 4 * * * docker restart vpn && timeout 300 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" vpn)" = healthy ]; do sleep 5; done' && docker restart qbittorrent
+0 4 * * * docker restart vpn && timeout 300 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" vpn)" = healthy ]; do sleep 5; done' && { docker restart qbittorrent; if docker inspect nerv-vpn-ts >/dev/null 2>&1; then docker restart nerv-vpn-ts; fi; }
 ```
 
 ### 3.10 Seerr
