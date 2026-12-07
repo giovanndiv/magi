@@ -1,6 +1,7 @@
 services:
   traefik:
-    image: ghcr.io/traefik/traefik:3.6
+    # Pinned: the AT-Field allowlist and apex behaviour were verified on 3.6.25.
+    image: ghcr.io/traefik/traefik:3.6.25
     container_name: traefik
     restart: always
     environment:
