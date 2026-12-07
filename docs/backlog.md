@@ -39,7 +39,7 @@
     4. Verify: `rclone lsf` works and the "shared client_id" NOTICE is gone.
   - ✓ `rclone.conf` permissions tightened (2026-12-06), and all secret config files are mode 600 (2026-12-07). Still to do: add a freshness check (warn if the newest backup in Drive is older than ~2 days), since failures are silent.
 - **Router DHCP reservation for nerv**: nerv's LAN address comes from DHCP and changed once already (the old AdGuard rewrite pointed at a dead address). Reserve it on the router. Optional: use AdGuard as the LAN DNS for devices not on the AT-Field.
-- **Rotate the zip password and the `bw` service password** to long random values (both are short today, and the backup zip uses weak ZipCrypto). Update the off-server copies (Google Password Manager + paper) and the "nerv recovery secrets" item.
+- **Rotate the zip password and the `bw` service password** to long random values (both are short today, and the backup zip uses weak ZipCrypto). Update the off-server copies (owner-held copies) and the "nerv recovery secrets" item.
 - **Install the Renovate GitHub app** for image and action update PRs (the local update-automation draft waits for it).
 - **Phone alerts**: create a Healthchecks.io account and wire the drafted alerting (backup freshness, container health) to the phone.
 - **UPS for nerv**: a power outage on 2026-12-02 caused an unclean shutdown. disk1 came back clean, but the pool will hold real data soon.
@@ -65,7 +65,7 @@
 - **Vaultwarden backup includes `rsa_key.pem`** (PR #70): the zip holds the db plus all of `vw-data`; verified from Drive. ✓ 2026-12-07
 - **Jellyfin stalled 24h tasks**: run once and given daily 04:30–05:00 triggers. ✓ 2026-12-07
 - **Secret file modes**: secret config files set to 600. ✓ 2026-12-07
-- **Recovery secrets custody**: zip, `bw` service, Vaultwarden master and restic passwords copied off-server (Google Password Manager + paper). ✓ 2026-12-07
+- **Recovery secrets custody**: zip, `bw` service, Vaultwarden master and restic passwords copied off-server (owner-held copies). ✓ 2026-12-07
 - **Repo genericization (PR #69)**: generic private-tracker wording; PT rules moved to the Vaultwarden PT item. History not rewritten (owner decision). ✓ 2026-12-07
 
 ### Services To Add
