@@ -1,6 +1,6 @@
 # AT-Field web access
 
-Owner decision, 2026-12-06 ET, T-0087. NERV web services use the AT-Field on every network, including home Wi-Fi. The AT-Field policy authorizes named users and devices. Authorized browsers open the arrs and qBittorrent without per-app login. Jellyfin and Vaultwarden keep their app authentication. Internal Docker integrations keep their Docker DNS URLs and credentials.
+Owner decision, 2026-12-06 ET, T-0087. NERV web services use the AT-Field on every network, including home Wi-Fi. The AT-Field policy authorizes named users and devices. Authorized owner browsers open the arrs and qBittorrent without per-app login. Jellyfin and Vaultwarden keep their app authentication. Internal Docker integrations keep their Docker DNS URLs and credentials.
 
 How it fits together:
 
@@ -9,6 +9,7 @@ How it fits together:
 - A host `DOCKER-USER` rule drops anything DNATed to Traefik from that address that did not arrive on `tailscale0`.
 - Both Traefik entrypoints run the `at-field` IP allowlist (`ATFIELD_SUBNET`, the AT-Field CGNAT range) against the TCP peer, and ignore incoming forwarded headers.
 - Two tiers: every router except Jellyfin (and the apex) also runs `at-field-admin`, limited to the owner's devices (`ATFIELD_ADMIN_SOURCERANGE`). Limited devices (tailnet tag `tag:limited`, e.g. a box at family) reach Jellyfin only, which keeps its own login. The admin list must include nerv's own AT-Field IPv4, or the host `bw` CLI loses Vaultwarden. Its `.env.example` placeholder blocks everything until filled in.
+- Owner-only under the two tiers: Vaultwarden (both the `vaultwarden-ui` and `vaultwarden-ws` routers) and Seerr, as well as the arrs, qBittorrent, Homepage and the rest. A limited device cannot sync a Vaultwarden client or make Seerr requests. That is intended: limited devices get Jellyfin and nothing else.
 - The arrs trust forwarded headers only from Traefik's fixed address (`TRAEFIK_NERV_IP`) and treat AT-Field CGNAT clients as local, so `DisabledForLocalAddresses` skips the login. qBittorrent does the same with its reverse-proxy and subnet-bypass settings.
 
 Concrete values for nerv (addresses, the current subnet and gateway) live in the owner-private file `~/t0087/at-field-cutover-values.md` (mode 600, untracked). Never copy them into tracked files: gitleaks flags real AT-Field and LAN host addresses.
@@ -22,7 +23,7 @@ Concrete values for nerv (addresses, the current subnet and gateway) live in the
 | qBittorrent bypass | Pinned qBittorrent image, settings as in step W9 below | Trusted proxy + CGNAT XFF gets **200** with no cookie. Public XFF, missing XFF, and another container forging a CGNAT XFF all get **403**. |
 | Network IPAM change | Compose v5.8.0, throwaway project | A whole-project `up -d` silently recreates the network and every attached container. A targeted `up -d <svc>` refuses: "config has changed but it is still used by …: not recreated", then fails on the static IP. Use whole-project commands only. |
 | Publishing to an absent address | Docker 29.10, throwaway container published on an unassigned IP | The container never starts: "failed to bind host port …: cannot assign requested address". See Boot order. |
-| Host-originated requests | `curl https://<svc>.geo-front.net/` on nerv (today's binding) | Traefik sees the host's own AT-Field IPv4 as the source, which is inside the allowlist. The `bw` CLI on nerv (server `https://vaultwarden.geo-front.net`) keeps working after cutover. |
+| Host-originated requests | `curl https://<svc>.geo-front.net/` on nerv (today's binding, single tier) | Traefik sees the host's own AT-Field IPv4 as the source, which is inside the AT-Field range. Under the two tiers, Vaultwarden is an owner-only router, so nerv's own AT-Field IPv4 must also be inside `ATFIELD_ADMIN_SOURCERANGE`, or the `bw` CLI on nerv (server `https://vaultwarden.geo-front.net`) loses the vault. This was measured before the admin tier existed; step W8a re-proves it with a real `bw sync` after cutover. |
 
 ## Server-side hostname audit (review item 1)
 
@@ -122,6 +123,15 @@ Optional negative test from a Linux LAN machine without Tailscale: `sudo ip rout
 
 ## Tailnet policy (owner, Tailscale admin console)
 
+Two tiers, enforced in two places:
+
+- **Owner devices** (the owner's login): full access to nerv, including TCP 80 and 443.
+- **`tag:limited`** (for example a TV box at family): one grant only, `tcp:443` to nerv's AT-Field address (`{"src": ["tag:limited"], "dst": ["nerv"], "ip": ["tcp:443"]}`, with `nerv` defined in `hosts` as the AT-Field IPv4). Nothing else on nerv: no 80, SSH, Samba or DNS. No exit-node use unless the owner opts in later (a separate `autogroup:internet` grant, off by default; it cannot be limited to one exit node, so fix ufw scoping on `tailscale0` first).
+- The tiers rely on both layers. The grant stops a limited device reaching anything but 443 on nerv. On 443, Traefik's `at-field` allowlist admits it (it is inside the AT-Field range), and `at-field-admin` then refuses every router except Jellyfin with 403. Neither layer alone separates the tiers: the grant cannot see hostnames, and Traefik cannot see tags.
+- The draft policy, with `tests` for both tiers, is in the owner-private file `~/t0087/drafts/exit-nodes/D-tailnet-policy.hujson` (untracked, placeholders only; fill in from the values file and merge with the live policy, never replace it).
+
+General review:
+
 - In Access controls, grant TCP 80 and 443 on nerv only to the intended users and devices. Include device posture if used. Review every grant, ACL, autogroup, device share, subnet route and exit-node path for an overlapping allow: an allow anywhere still grants access. A policy that was never edited is allow-all.
 - Add policy `tests` for an intended principal (accept `nerv:443`) and a signed-in principal outside the grant (deny `nerv:80`, `nerv:443`). Keep SSH, Samba and DNS rules as separately authorized.
 - Confirm no Serve or Funnel (`tailscale serve status` and `tailscale funnel status` both showed "No serve config" on 2026-12-06).
@@ -147,6 +157,10 @@ Expected downtime: about 5–10 minutes for all web UIs and LAN DNS through AdGu
         python3 -c 'import ipaddress as i; s,r,t=i.ip_network("<NERV_SUBNET>"),i.ip_network("<NERV_DYNAMIC_RANGE>"),i.ip_address("<TRAEFIK_NERV_IP>"); print("OK" if t in s and t not in r and r.subnet_of(s) else "BAD")'
         grep -nE "ipv4_address|subnet" docker-compose.yml */docker-compose.yml   # only nerv's ipam and Traefik; adguardhome uses its own 10.0.0.0/24
         sysctl net.ipv4.ip_nonlocal_bind                   # 1
+        # The six .env values are ready in the values file: ATFIELD_BIND_IPV4, ATFIELD_SUBNET,
+        # ATFIELD_ADMIN_SOURCERANGE, NERV_SUBNET, NERV_DYNAMIC_RANGE, TRAEFIK_NERV_IP.
+        # ATFIELD_ADMIN_SOURCERANGE holds the owner devices' and nerv's own AT-Field /32s
+        # (compare with `tailscale status`); never the 127.0.0.1/32 placeholder.
         docker pull ghcr.io/traefik/traefik:3.6.25          # digest must equal the running traefik image (sha256:3126…)
         cd ~/magi && docker compose config --services | sort > /tmp/svc; \
           docker ps --format '{{.Label "com.docker.compose.service"}}' | sort | diff - /tmp/svc && echo all-running-in-config
@@ -172,7 +186,7 @@ Expected downtime: about 5–10 minutes for all web UIs and LAN DNS through AdGu
 
   To export the AdGuard rewrites again: AdGuard UI, Filters → DNS rewrites, or the API `GET /control/rewrite/list` with the admin credentials.
 - **W3. Apply the config.**
-  - Append the five values from the values file to `~/magi/.env`, plus `ATFIELD_ADMIN_SOURCERANGE` (owner device AT-Field IPs as /32s, including nerv's own). They are harmless on the old compose.
+  - Append the six values from the values file to `~/magi/.env`: `ATFIELD_BIND_IPV4`, `ATFIELD_SUBNET`, `ATFIELD_ADMIN_SOURCERANGE` (owner device AT-Field IPs as /32s, including nerv's own), `NERV_SUBNET`, `NERV_DYNAMIC_RANGE` and `TRAEFIK_NERV_IP`. They are harmless on the old compose.
   - Merge PR #66 (owner), then `git pull origin master`.
   - `docker compose config --quiet`. Any `${VAR:?}` error means a value is missing. Stop and fix.
 - **W4. Stop everything.** `docker compose down`, without `-v`, which leaves volumes and bind mounts alone. Check that `docker network ls | grep -w nerv` is empty.
@@ -187,6 +201,11 @@ Expected downtime: about 5–10 minutes for all web UIs and LAN DNS through AdGu
 
 - **W7. AdGuard rewrite** **[OWNER or API]**: change `*.geo-front.net` from `<LAN IP>` to `<ATFIELD_BIND_IPV4>`. Repoint rather than delete: the answer then stays local if the WAN or upstream DNS is down. Use the UI from a tailnet device (`https://dns.geo-front.net`), or the API `PUT /control/rewrite/update` with `{"target":{…old…},"update":{…new…}}`. Check with `dig +short @<LAN IP> sonarr.geo-front.net` (expect the AT-Field IPv4).
 - **W8. Acceptance matrix** (below), all rows except the qBittorrent no-login row.
+- **W8a. `bw` through the admin tier.** On nerv, a real sync must succeed:
+
+        S=$(bw unlock --passwordfile ~/.config/bw-service-pass --raw); bw sync --session "$S"; bw lock
+
+  If it fails with a 403 (or `bw` reports it cannot reach the server), nerv's own AT-Field IPv4 is not in `ATFIELD_ADMIN_SOURCERANGE`. Add its /32 (from `tailscale ip -4`) to the list in `.env`, run `docker compose up -d --force-recreate traefik`, and sync again.
 - **W9. qBittorrent passwordless**, only after W8 passes. Use the localhost WebAPI inside the container, which `bypass_local_auth` allows:
 
         docker exec qbittorrent curl -s http://127.0.0.1:8080/api/v2/app/preferences > "$B/qbit-preferences-before.json"
@@ -208,6 +227,7 @@ Expected downtime: about 5–10 minutes for all web UIs and LAN DNS through AdGu
   - Set `ATFIELD_BIND_IPV4=0.0.0.0` in `.env`, run `docker compose up -d traefik`, and restore the AdGuard rewrite to `<LAN IP>`.
   - This restores today's LAN plus AT-Field reachability, IPv4 only. It reopens LAN access against the owner decision, so it needs the owner's go at the time.
   - The arr env vars can stay: through Traefik they only trust CGNAT clients.
+  - `ATFIELD_ADMIN_SOURCERANGE` keeps working on this tier (the admin middleware is still in the compose).
 - **R3. Full.**
   - Do R1 and pause grabs (W1).
   - Restore the files: `cp "$B/env" ~/magi/.env`, then `git checkout <git-head from $B> -- docker-compose.yml`, or revert the merge on master.
@@ -215,6 +235,7 @@ Expected downtime: about 5–10 minutes for all web UIs and LAN DNS through AdGu
   - Check that the network is back to the literal subnet and gateway in the values file.
   - Restore the AdGuard rewrite to `<LAN IP>`.
   - Remove the ufw block and sysctl only if they cause a problem. Neither affects the old `0.0.0.0` binding. If the AT-Field binding is abandoned for good, remove both (rollback commands in their sections): the sysctl is host-wide and has no other purpose.
+  - The six values, `ATFIELD_ADMIN_SOURCERANGE` included, may stay in `.env`: the old compose does not reference them.
   - Then do W10.
 - **Config restore**, only if an app's settings were damaged: stop the app, restore its whole directory from `$B/configs.tgz`, then start it.
 
@@ -230,13 +251,25 @@ Expected downtime: about 5–10 minutes for all web UIs and LAN DNS through AdGu
 | Apex and retired routes (from an AT-Field client) | `https://geo-front.net/` returns **418** (`noop@internal`). `/api/rawdata`, `/api/overview` and `/dashboard/` return **404**. |
 | Arr negative test (non-allowlisted source through the trusted proxy) | `docker exec traefik wget -S -O /dev/null --header 'X-Forwarded-For: 203.0.113.7' http://sonarr:8989/ 2>&1 \| grep -E 'HTTP/\|Location'` shows **302** to `/login`. Repeat for `sonarr-anime:8990`, `radarr:7878`, `radarr-anime:7979` and `prowlarr:9696`. |
 | Arr API without a key | `docker exec traefik wget -S -O /dev/null http://sonarr:8989/api/v3/system/status` gets 401. With the key, through the existing Homepage widgets, it works. |
-| Vaultwarden and Jellyfin | Both still prompt for credentials in a fresh session from an authorized device. |
+| Vaultwarden and Jellyfin | Both still prompt for credentials in a fresh session from an owner device. |
+| Limited tier (`tag:limited` device) | Jellyfin returns 200 or its login page. `sonarr`, `vaultwarden`, `seerr` and `magi` (Homepage) return **403**. Port 80 does not connect (the grant is `tcp:443` only). |
+| Owner tier (owner device) | Every router answers as before: the arrs, qBittorrent, Homepage, Seerr, Vaultwarden, Jellyfin, AdGuard. No 403. |
+| Host `bw` (W8a) | `bw sync` on nerv succeeds through the admin tier. |
+| Admin list fails closed | Temporarily set `ATFIELD_ADMIN_SOURCERANGE=127.0.0.1/32` in `.env` and run `docker compose up -d --force-recreate traefik`. An owner router (for example `sonarr`) returns **403** from an owner device, and Jellyfin still answers. Restore the real value and force-recreate Traefik again, then recheck the owner row. |
 | qBittorrent from other containers | `docker exec traefik wget -S -O /dev/null http://vpn:8080/api/v2/app/version` gets 403, with or without `--header 'X-Forwarded-For: …'` of a CGNAT address, because Traefik is not the peer on this path. Valid credentials still work: the arr client tests and the autobrr client test pass, and the Homepage widget shows data. |
 | Container calling an FQDN | `docker run --rm --network nerv busybox wget -T5 -qO- https://sonarr.geo-front.net/` fails (timeout or 403). This is expected. The audit shows no live integration does this. |
-| Host-originated | `bw sync` on nerv works. A request from nerv to its own AT-Field address is DNATed in `OUTPUT` and keeps the AT-Field source (measured 2026-12-06: Sonarr saw a non-local client), so it passes the allowlist. If a host-side check ever gets 403, the source was rewritten to the bridge gateway: check from a tailnet device or with `docker exec` instead. |
+| Host-originated | `bw sync` on nerv works. A request from nerv to its own AT-Field address is DNATed in `OUTPUT` and keeps the AT-Field source (measured 2026-12-06, before the admin tier: Sonarr saw a non-local client), so it passes the `at-field` allowlist, and `at-field-admin` too as long as nerv's /32 is in `ATFIELD_ADMIN_SOURCERANGE`. If a host-side check ever gets 403, the source was rewritten to the bridge gateway: check from a tailnet device or with `docker exec` instead. |
 | Direct backend ports | From a LAN or AT-Field client, the arr, qBittorrent, Jellyfin, Vaultwarden and Byparr ports on the host's LAN and AT-Field addresses are refused. Only 80/443 on the AT-Field address answer. No Funnel. |
 | Controlled restart | `docker restart traefik`: same address, rules still in `DOCKER-USER`, TLS valid, matrix spot-check passes. At the next owner-present reboot: Traefik healthy with the AT-Field listener (boot-order proof). |
 | Restoration checks | Homepage widgets, Seerr, Prowlarr app sync, VPN and qBittorrent egress all work. Zero unintended grabs. The qBittorrent cleanup policy is unchanged. Samba over the AT-Field is unaffected. |
+
+## Owner device IP drift
+
+`ATFIELD_ADMIN_SOURCERANGE` holds /32s of specific device AT-Field IPs. An address normally stays with a device, but a device that is removed and re-added, re-authenticated as a new node, or replaced gets a new address, and then silently loses the admin tier (every router except Jellyfin returns 403).
+
+- Check: `tailscale status` on nerv lists every peer with its AT-Field IPv4 (`tailscale ip -4` gives nerv's own). Compare with the list in `.env` (`grep ATFIELD_ADMIN_SOURCERANGE ~/magi/.env`).
+- Update: edit `ATFIELD_ADMIN_SOURCERANGE` in `~/magi/.env` (comma-separated /32s, nerv's own included), then `docker compose up -d --force-recreate traefik`. The value is a label on Traefik, so a plain restart does not pick it up. Rerun the owner and `bw` rows of the matrix.
+- Remove a retired device's /32 at the same time. Never widen the list to the whole AT-Field range: that removes the limited tier.
 
 ## Stable image maintenance
 
