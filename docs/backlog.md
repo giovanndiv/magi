@@ -56,7 +56,7 @@
 - qBittorrent seeding rules: verify minimum seed time and ratio are set correctly for each private tracker category to avoid HnR violations (seed per each tracker's rules).
 - ~~LVM restructure~~: superseded (2026-11). The drives were rebuilt as a mergerfs pool with `category.create=pfrd`, which makes hardlinks work across both disks (proof tests T1–T5 passed). LVM is not needed.
 - Replace copies with hardlinks: run `hardlink -v /mnt/data/torrents /mnt/data/media` to convert existing duplicate files to hardlinks. Already run on May 20 2026 for existing library. Re-run after any bulk imports.
-- ✓ (2026-12-07, PR #66 cutover) Traefik now binds 80/443 only on the AT-Field IP, with no LAN web access (see CLAUDE.md Networking). Original note: Traefik binds 0.0.0.0 on ports 80/443 and relies solely on ufw to block public access. An external test from a non-tailnet, non-LAN network (cellular, IPv6) confirmed the ports are NOT publicly reachable, so ufw is holding. But Docker is known to sometimes insert iptables rules that bypass ufw, and IPv6 is the likelier leak path. If any service ever appears reachable off-Tailscale, this is the first thing to re-check. Binding Traefik to the Tailscale interface would close it permanently, but hardcodes a Tailscale IP that can change and introduces a boot-ordering risk where Traefik fails to bind if Tailscale is not yet up.
+- ✓ (2026-12-07, PR #66 cutover) Traefik no longer binds 0.0.0.0 on 80/443: it binds only on the AT-Field IP, with no LAN web access, and `ip_nonlocal_bind` covers the boot-order risk (see CLAUDE.md Networking). If any service ever appears reachable off the AT-Field, re-check Docker iptables rules and IPv6 first.
 - apt upgrade on nerv — 103 packages pending, Debian bumped 13.4 to 13.5. Do during a maintenance window when cross-seed is idle and no seeding is at risk; check for a required reboot afterward and confirm the VPN container and qBittorrent come back healthy.
 
 #### Done (2026-12-07)
@@ -115,7 +115,7 @@
 - Seerr: setup wizard complete, connected to Jellyfin, Sonarr, Sonarr-anime, Radarr, Radarr-anime ✓
 - Subdomain routing: all active services migrated from path-prefix to subdomain routing ✓
 - Wildcard TLS cert: configured in Traefik, covers *.geo-front.net ✓
-- AdGuard DNS rewrite: updated to wildcard *.geo-front.net → <server-lan-ip> ✓. Since the 2026-12-07 AT-Field cutover it points to nerv's AT-Field IP, and tailnet DNS uses AdGuard as its global nameserver (see CLAUDE.md "DNS on the AT-Field") ✓ 2026-12-07
+- AdGuard DNS rewrite: wildcard *.geo-front.net → nerv's AT-Field IP (since the AT-Field cutover); tailnet DNS uses AdGuard as its global nameserver (see CLAUDE.md "DNS on the AT-Field") ✓ 2026-12-07
 - Prowlarr: indexers added, connected to all four arr instances ✓
 - Sonarr/Radarr/Sonarr-anime/Radarr-anime: root folders configured, quality profiles synced
   via Recyclarr, connected to Prowlarr and qBittorrent ✓

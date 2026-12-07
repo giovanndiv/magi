@@ -195,7 +195,7 @@ Authorized owner browsers use the arr and qBittorrent UIs without individual log
 - **Tailnet DNS (Tailscale admin console):** the global nameserver is AdGuard on nerv's AT-Field IP, with **Override DNS** on and **Use with exit node** on. Every tailnet device, including one using an exit node, gets ad blocking and `*.geo-front.net` resolution.
 - **nerv itself** runs `tailscale set --accept-dns=false`. Otherwise nerv would depend on its own AdGuard for DNS.
 - **Why "Use with exit node" is required:** Gluetun's resolver refuses `geo-front.net` answers (DNS rebinding protection: the answer is a private-range address). Without the tailnet nameserver, a device on nerv-vpn could not resolve the services.
-- **Lesson (2026-12-07):** Docker containers copy the host resolver when they start. After any change to nerv's own DNS, restart the containers, or they keep a stale upstream and return SERVFAIL. Do not restart vpn alone (see above); vpn-namespace members (qbittorrent, nerv-vpn-ts) use Gluetun's DNS and are not affected.
+- **Lesson (2026-12-07):** Docker containers copy the host resolver when they start. After any change to nerv's own DNS, restart the containers, or they keep a stale upstream and return SERVFAIL. Exclude vpn, qbittorrent and nerv-vpn-ts from that restart: they use Gluetun's DNS and are not affected. Never run a blanket `docker restart $(docker ps -q)`; if vpn ever needs a restart, use the vpn → wait healthy → qbittorrent → nerv-vpn-ts sequence above.
 - **If nerv is down, tailnet devices lose DNS.** Turn Tailscale off on the device until nerv is back. Warn the owner before planned maintenance.
 
 ### Active Services
@@ -287,6 +287,7 @@ Rules that must hold:
 ### Backups
 
 - **Local restic** (interim): `~/bin/magi-local-backup.sh`, gendo cron 03:17, repo `/mnt/disk1/backups/restic-magi`, log `~/backups/restic-magi.log`. Do a restore test monthly. The repo password is also kept off-server.
+  - The repo is deliberately on disk1 (a different disk from the NVMe), so it also appears in the pool as `/mnt/data/backups` (mode 700). Any bulk operation on `/mnt/data` (`chown -R`, `chmod -R`, `hardlink`, cleanup scripts) must skip `backups/`.
 - **Vaultwarden offsite:** `vaultwarden-backup` uploads a daily encrypted zip to Google Drive. The zip includes the db and the whole `vw-data` (including `rsa_key.pem`). Restore per `vaultwarden/README.md`.
 - **Recovery secrets** (zip password, `bw` service password, Vaultwarden master password, restic password) are kept off-server in Google Password Manager and on paper. Source item: "nerv recovery secrets" in Vaultwarden `services`.
 - **Still pending:** offsite backup of `~/magi` (D-2). The rclone shared Google client_id is retiring; switch to the owner's own client_id (see backlog).
@@ -314,7 +315,6 @@ Which exit node to pick on a device:
 
 - Streaming services often block VPN IPs, so use **nerv** (not nerv-vpn) for them.
 - Speed through either exit node is limited by the home upload bandwidth.
-- Exit use is for owner devices only (tailnet policy).
 
 - **nerv** (host tailscaled, `tailscale set --advertise-exit-node`): traffic exits via the home ISP (home IP). For streaming and "look like home".
 - **nerv-vpn** (container `nerv-vpn-ts`, compose profile `exit-node`): Tailscale in userspace mode inside the vpn (Gluetun) network namespace, tag `tag:nerv-vpn`. Exit traffic leaves via AirVPN under Gluetun's kill switch and fails closed if the tunnel is down. Its auth key lives in Vaultwarden (`services`, "tailscale nerv-vpn authkey"); state in `tailscale-vpn/` (gitignored).
