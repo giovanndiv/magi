@@ -1,69 +1,192 @@
 ---
+# mergerfs pool on nerv. Mirrors CLAUDE.md "Storage" and
+# docs/setup-runbook.md §1.5:
+#   - data disks in fstab by UUID, ext4, nofail + device timeout
+#   - mountpoints empty, unmounted and chattr +i (a missing mount can never
+#     fill the boot drive)
+#   - mergerfs line: category.create=pfrd, x-systemd.wanted-by=local-fs.target,
+#     never nofail; started with systemctl, never `mount` (a sudo-started
+#     mergerfs lands in the caller's session cgroup and dies with it)
+#   - docker.service ordered after the pool (drop-in 10-wait-for-data.conf)
+
+- name: Compute storage facts
+  ansible.builtin.set_fact:
+    storage_enabled_disks: "{{ data_disks | selectattr('enabled') | list }}"
+    storage_mountpoints: "{{ (data_disks | map(attribute='mount') | list) + [data_mount] }}"
+    storage_data_unit: "{{ data_mount | regex_replace('^/', '') | replace('/', '-') }}.mount"
+
+- name: Assert storage invariants
+  ansible.builtin.assert:
+    that:
+      - storage_enabled_disks | length > 0
+      - storage_enabled_disks | rejectattr('uuid') | rejectattr('by_id') | list | length == 0
+      - mergerfs_options | select('match', '^category\.create=(pfrd|mfs)$') | list | length == 1
+      - mergerfs_options | select('match', '^nofail$') | list | length == 0
+      - "'x-systemd.wanted-by=local-fs.target' in mergerfs_options"
+    fail_msg: >-
+      Storage vars break a CLAUDE.md rule: every enabled disk needs a uuid (or
+      by_id), category.create must be pfrd or mfs (never ep*), and the mergerfs
+      line must use x-systemd.wanted-by=local-fs.target and never nofail.
+    quiet: true
+
 - name: Install mergerfs
-  apt:
+  ansible.builtin.apt:
     name: mergerfs
     state: present
 
 # DESTRUCTIVE: format_drives must be explicitly set to true in vars.yml.
-# This will erase all existing data on the configured devices.
-- name: Format disk1 as ext4
+- name: Format enabled data disks as ext4
   community.general.filesystem:
     fstype: ext4
-    dev: "{{ disk1_device }}"
+    dev: "{{ item.by_id }}"
     force: false
+  loop: "{{ storage_enabled_disks }}"
+  loop_control:
+    label: "{{ item.name }}"
   when: format_drives | bool
 
-- name: Format disk2 as ext4
-  community.general.filesystem:
-    fstype: ext4
-    dev: "{{ disk2_device }}"
-    force: false
-  when: format_drives | bool
+# --- Immutable empty mountpoints ---------------------------------------------
+# Only touch a mountpoint while nothing is mounted on it; otherwise chown/chattr
+# would land on the mounted filesystem's root instead.
 
-- name: Create mount points
-  file:
-    path: "{{ item }}"
+- name: Check which mountpoints are mounted
+  ansible.builtin.command: findmnt -rn --mountpoint {{ item }}
+  loop: "{{ storage_mountpoints }}"
+  register: storage_mp_mounted
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Create unmounted mountpoint directories
+  ansible.builtin.file:
+    path: "{{ item.item }}"
     state: directory
-    owner: shinji
-    group: shinji
+    owner: root
+    group: root
     mode: "0755"
-  loop:
-    - "{{ disk1_mount }}"
-    - "{{ disk2_mount }}"
-    - "{{ data_mount }}"
+  loop: "{{ storage_mp_mounted.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.rc != 0
 
-- name: Mount disk1
+- name: Read attributes of unmounted mountpoints
+  ansible.builtin.command: lsattr -d {{ item.item }}
+  loop: "{{ storage_mp_mounted.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.rc != 0
+  register: storage_mp_attrs
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Make unmounted mountpoints immutable (chattr +i)
+  ansible.builtin.command: chattr +i {{ item.item.item }}
+  loop: "{{ storage_mp_attrs.results }}"
+  loop_control:
+    label: "{{ item.item.item }}"
+  when:
+    - item is not skipped
+    - item.rc == 0
+    - "'i' not in item.stdout.split()[0]"
+  changed_when: true
+
+# --- fstab -------------------------------------------------------------------
+
+- name: Mount data disks by UUID
   ansible.posix.mount:
-    path: "{{ disk1_mount }}"
-    src: "{{ disk1_device }}"
+    path: "{{ item.mount }}"
+    src: "{{ ('UUID=' ~ item.uuid) if item.uuid else item.by_id }}"
     fstype: ext4
-    opts: defaults,nofail
+    opts: "{{ data_disk_mount_opts }}"
+    dump: "0"
+    passno: "2"
     state: mounted
+  loop: "{{ storage_enabled_disks }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: storage_disk_fstab
 
-- name: Mount disk2
-  ansible.posix.mount:
-    path: "{{ disk2_mount }}"
-    src: "{{ disk2_device }}"
-    fstype: ext4
-    opts: defaults,nofail
-    state: mounted
-
-- name: Mount mergerfs pool at /mnt/data
-  ansible.posix.mount:
-    path: "{{ data_mount }}"
-    src: "{{ disk1_mount }}:{{ disk2_mount }}"
-    fstype: fuse.mergerfs
-    opts: >-
-      defaults,allow_other,use_ino,
-      cache.files=off,
-      moveonemost=mostfree,
-      dropcacheonclose=true,
-      category.create=mfs
-    state: mounted
-
-- name: Set ownership of data mount
-  file:
-    path: "{{ data_mount }}"
-    owner: shinji
-    group: shinji
+- name: Set ownership of data disk roots
+  ansible.builtin.file:
+    path: "{{ item.mount }}"
     state: directory
+    owner: "{{ data_owner }}"
+    group: "{{ data_group }}"
+    mode: "0755"
+  loop: "{{ storage_enabled_disks }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: not ansible_check_mode
+
+# state: present only writes fstab. The pool is started through systemd below.
+- name: Write mergerfs pool line to fstab
+  ansible.posix.mount:
+    path: "{{ data_mount }}"
+    src: "{{ storage_enabled_disks | map(attribute='mount') | join(':') }}"
+    fstype: mergerfs
+    opts: >-
+      {{ (mergerfs_options
+          + (storage_enabled_disks | map(attribute='mount')
+             | map('regex_replace', '^', 'x-systemd.requires-mounts-for=') | list))
+         | join(',') }}
+    dump: "0"
+    passno: "0"
+    state: present
+  register: storage_pool_fstab
+
+- name: Verify fstab
+  ansible.builtin.command: findmnt --verify
+  changed_when: false
+  check_mode: false
+
+# --- Docker ordering ---------------------------------------------------------
+
+- name: Create docker.service drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Ordering only (After= + Wants=, no Requires=): Docker still starts if the
+# pool fails, but never before it on a normal boot.
+- name: Order Docker after the data pool
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/docker.service.d/10-wait-for-data.conf
+    content: |
+      [Unit]
+      After={{ storage_data_unit }}
+      Wants={{ storage_data_unit }}
+    owner: root
+    group: root
+    mode: "0644"
+  register: storage_docker_dropin
+
+- name: Reload systemd after fstab or unit changes
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: storage_disk_fstab.changed or storage_pool_fstab.changed or storage_docker_dropin.changed
+
+- name: Start the mergerfs pool via systemd
+  ansible.builtin.systemd_service:
+    name: "{{ storage_data_unit }}"
+    state: started
+
+- name: Read the live mergerfs create policy
+  ansible.builtin.command: getfattr -n user.mergerfs.category.create --only-values {{ data_mount }}/.mergerfs
+  register: storage_pool_policy
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: Assert the pool runs the configured create policy
+  ansible.builtin.assert:
+    that:
+      - ('category.create=' ~ storage_pool_policy.stdout) in mergerfs_options
+    fail_msg: >-
+      {{ data_mount }} reports category.create={{ storage_pool_policy.stdout }}, which
+      is not in mergerfs_options. Restart it with
+      `sudo systemctl restart {{ storage_data_unit }}` after stopping the stack.
+    quiet: true
+  when: not ansible_check_mode

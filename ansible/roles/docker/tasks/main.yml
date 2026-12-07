@@ -1,18 +1,18 @@
 ---
 - name: Create /etc/apt/keyrings
-  file:
+  ansible.builtin.file:
     path: /etc/apt/keyrings
     state: directory
     mode: "0755"
 
 - name: Download Docker GPG key
-  get_url:
+  ansible.builtin.get_url:
     url: https://download.docker.com/linux/debian/gpg
     dest: /etc/apt/keyrings/docker.asc
     mode: "0644"
 
 - name: Add Docker apt repository
-  apt_repository:
+  ansible.builtin.apt_repository:
     repo: >-
       deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc]
       https://download.docker.com/linux/debian
@@ -21,7 +21,7 @@
     filename: docker
 
 - name: Install Docker Engine and Compose plugin
-  apt:
+  ansible.builtin.apt:
     name:
       - docker-ce
       - docker-ce-cli
@@ -37,7 +37,7 @@
 # IPv4 binds removes the boot-order dependency. See
 # docs/playbooks/AT_FIELD_WEB_ACCESS.md (Boot order).
 - name: Allow binding the AT-Field IPv4 before tailscale0 is up
-  copy:
+  ansible.builtin.copy:
     dest: /etc/sysctl.d/60-at-field-nonlocal-bind.conf
     content: |
       # Managed by ansible (magi). Lets Docker publish Traefik on the AT-Field
@@ -46,21 +46,16 @@
     owner: root
     group: root
     mode: "0644"
-  register: at_field_sysctl
-
-- name: Apply the AT-Field bind sysctl now
-  command: sysctl -p /etc/sysctl.d/60-at-field-nonlocal-bind.conf
-  when: at_field_sysctl.changed
-  changed_when: true
+  notify: Apply the AT-Field bind sysctl
 
 - name: Enable and start Docker
-  systemd:
+  ansible.builtin.systemd_service:
     name: docker
     enabled: true
     state: started
 
 - name: Add gendo to docker group
-  user:
+  ansible.builtin.user:
     name: gendo
     groups: docker
     append: true

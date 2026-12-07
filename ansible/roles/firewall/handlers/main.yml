@@ -1,0 +1,6 @@
+---
+# A reload re-declares only what is in after.rules; removing the block also
+# needs `sudo iptables -F DOCKER-USER` (see AT_FIELD_WEB_ACCESS.md rollback).
+- name: Reload ufw
+  community.general.ufw:
+    state: reloaded

@@ -1,0 +1,4 @@
+---
+- name: Apply the AT-Field bind sysctl
+  ansible.builtin.command: sysctl -p /etc/sysctl.d/60-at-field-nonlocal-bind.conf
+  changed_when: true

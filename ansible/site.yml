@@ -1,19 +1,21 @@
 ---
 # MAGI System — nerv host provisioning
 # Roles run in dependency order: tailscale must precede firewall and ssh,
-# since both restrict access to the AT-Field (Tailscale) interface.
+# since both restrict access to the AT-Field (Tailscale) interface and use the
+# AT-Field IPv4 the tailscale role records.
 
 - name: Provision nerv
   hosts: nerv
   become: true
 
   roles:
-    - system
-    - users
-    - tailscale
-    - firewall
-    - ssh
-    - docker
-    - storage
-    - samba
-    - security
+    - { role: system, tags: system }
+    - { role: users, tags: users }
+    - { role: tailscale, tags: tailscale }
+    - { role: firewall, tags: firewall }
+    - { role: ssh, tags: ssh }
+    - { role: docker, tags: docker }
+    - { role: storage, tags: storage }
+    - { role: samba, tags: samba }
+    - { role: security, tags: security }
+    - { role: host_services, tags: host_services }

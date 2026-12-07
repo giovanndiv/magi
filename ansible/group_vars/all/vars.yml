@@ -1,31 +1,109 @@
 ---
+# Defaults below mirror the live nerv host (last verified 2026-12-07), so a
+# rebuild reproduces today's state. Where the live state is a known interim
+# (single-disk pool, SSH passwords still on), the switch is a variable and the
+# README says how to flip it.
+
 # System
 timezone: America/New_York
+# Physical LAN interface (Intel I219-LM). Used by the exit-node sysctl and the
+# ufw route rule.
+lan_interface: eno1
 
 # Storage
-# Verify device names with `lsblk` on the target host before running.
-disk1_device: /dev/sdb
-disk2_device: /dev/sdc
-disk1_mount: /mnt/disk1
-disk2_mount: /mnt/disk2
+# Data drives are referenced by filesystem UUID in fstab (block device names
+# are not stable on nerv). `by_id` (a /dev/disk/by-id/...-part1 path) is only
+# used when format_drives is true, or as the fstab source when uuid is empty.
+# Never use /dev/sdX here.
+#
+# disk2 is disabled while its warranty replacement is pending (2026-12-05).
+# When the new drive has passed a SMART long test and been formatted, set its
+# uuid and enabled: true; the pool line then becomes /mnt/disk1:/mnt/disk2.
+# The playbook never removes an existing fstab line for a disabled disk.
+data_disks:
+  - name: disk1
+    mount: /mnt/disk1
+    uuid: 86fa0a5f-8795-4250-a79a-f40488a5ae52
+    by_id: ""
+    enabled: true
+  - name: disk2
+    mount: /mnt/disk2
+    uuid: ""
+    by_id: ""
+    enabled: false
+
+# ext4 data disk fstab options. nofail is correct here (a missing data disk
+# must not hang boot); it is NOT allowed on the mergerfs line below.
+data_disk_mount_opts: defaults,nofail,x-systemd.device-timeout=30s
+
 data_mount: /mnt/data
 
+# Owner of the data disk roots (runbook §1.5: chown 1000:1000).
+data_owner: gendo
+data_group: gendo
+
+# mergerfs pool options, in live fstab order. One
+# x-systemd.requires-mounts-for=<branch> per enabled disk is appended.
+# Rules (enforced by asserts in the storage role):
+#   - category.create must be pfrd or mfs. Any ep* policy breaks hardlinks
+#     between torrents/ and media/, and Debian's default is epmfs.
+#   - never nofail (mergerfs 2.40.2 rejects it); use
+#     x-systemd.wanted-by=local-fs.target instead.
+mergerfs_options:
+  - cache.files=off
+  - category.create=pfrd
+  - func.getattr=newest
+  - dropcacheonclose=false
+  - minfreespace=100G
+  - moveonenospc=true
+  - branches-mount-timeout=30
+  - fsname=mergerfs
+  - x-systemd.wanted-by=local-fs.target
+
 # DESTRUCTIVE: set to true only if drives need to be formatted.
-# This will erase all data on disk1_device and disk2_device.
+# This erases all data on every enabled disk's by_id device.
 format_drives: false
 
 # SSH
-# Users permitted to log in via SSH.
+# Live nerv has no sshd drop-in: Debian defaults apply (password logins on,
+# listening on all addresses; ufw limits port 22 to tailscale0). With
+# ssh_hardening_enabled: false the playbook leaves sshd untouched, matching
+# live. See README "SSH hardening" for the key-only switch.
+ssh_hardening_enabled: false
+ssh_password_authentication: true
+ssh_listen_at_field_only: true
+# Users permitted to log in via SSH (only used with ssh_hardening_enabled).
 ssh_allowed_users:
   - shinji
   - gendo
 
 # Tailscale (AT-Field)
-# Optional: provide a Tailscale auth key for unattended authentication.
-# If unset, the playbook will pause and prompt for manual `tailscale up`.
-# tailscale_auth_key: ""
+# Optional: provide a Tailscale auth key for unattended authentication, in the
+# vault (tailscale_auth_key). If unset, the playbook pauses for a manual
+# `sudo tailscale up` when the node is not logged in.
+#
+# Live prefs (tailscale debug prefs): exit node advertised, MagicDNS off on the
+# host (accept-dns=false avoids a DNS self-loop through AdGuard), subnet routes
+# not accepted.
+tailscale_advertise_exit_node: true
+tailscale_accept_dns: false
+tailscale_accept_routes: false
+
+# Firewall
+# DOCKER-USER drop rule appended to /etc/ufw/after.rules
+# (docs/playbooks/AT_FIELD_WEB_ACCESS.md). Needs two addresses:
+#   at_field_bind_ipv4: defaults to nerv's live `tailscale ip -4`
+#                       (= ATFIELD_BIND_IPV4 in .env)
+#   traefik_nerv_ip:    TRAEFIK_NERV_IP from .env. Set it in the untracked
+#                       `hosts` inventory or the vault; gitleaks rejects
+#                       RFC1918 literals in tracked files.
+at_field_ingress_enabled: true
+traefik_nerv_ip: ""
 
 # Security
+# fail2ban is not installed on live nerv (ufw already limits SSH to the
+# AT-Field). Set to true to install and configure it.
+fail2ban_enabled: false
 fail2ban_ssh_bantime: 1h
 fail2ban_ssh_findtime: 10m
 fail2ban_ssh_maxretry: 5
@@ -33,3 +111,34 @@ fail2ban_ssh_maxretry: 5
 # Set to true to allow unattended-upgrades to reboot automatically.
 unattended_upgrades_auto_reboot: false
 unattended_upgrades_reboot_time: "03:00"
+
+# Host services for gendo (role: host_services)
+# Claude Code Remote Control under a systemd user unit + linger. The claude
+# binary itself (~/.local/bin/claude) is installed by hand.
+claude_rc_enabled: true
+
+# gendo's crontab, exact live jobs. Values are !unsafe so the Go template in
+# the 04:00 job ({{.State.Health.Status}}) is not parsed as Jinja.
+# The 03:17 job runs ~/bin/magi-local-backup.sh, which is not managed here
+# (restic repo password lives in ~/.config/restic-magi-pass and Vaultwarden).
+gendo_cron_jobs:
+  - name: pt-metrics hourly
+    minute: "0"
+    hour: "*"
+    job: !unsafe >-
+      docker exec qbittorrent wget -qO- 'http://127.0.0.1:8080/api/v2/torrents/info?category=pt-fl'
+      | jq -r --arg t "$(date -Is)" '[$t, length, (map(select(.progress==1))|length),
+      (map(.size)|add/1e9|floor), (map(.uploaded)|add/1e9|.*100|floor/100),
+      (map(select(.ratio>=1))|length), (map(select(.seeding_time>=864000))|length),
+      (map(.upspeed)|add), (map(.num_leechs)|add)] | @csv'
+      >> /home/gendo/backups/pt-metrics.csv 2>/dev/null
+  - name: restic local backup
+    minute: "17"
+    hour: "3"
+    job: !unsafe /home/gendo/bin/magi-local-backup.sh >> /home/gendo/backups/restic-magi.log 2>&1
+  - name: vpn daily restart
+    minute: "0"
+    hour: "4"
+    job: !unsafe >-
+      docker restart vpn && timeout 300 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" vpn)" = healthy ]; do sleep 5; done'
+      && { docker restart qbittorrent; if docker inspect nerv-vpn-ts >/dev/null 2>&1; then docker restart nerv-vpn-ts; fi; }

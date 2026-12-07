@@ -1,21 +1,31 @@
 ---
+# fail2ban is off on live nerv (fail2ban_enabled: false); ufw already limits
+# SSH to the AT-Field.
+- name: Install fail2ban
+  ansible.builtin.apt:
+    name: fail2ban
+    state: present
+  when: fail2ban_enabled | bool
+
 - name: Deploy fail2ban jail config
-  template:
+  ansible.builtin.template:
     src: jail.local.j2
     dest: /etc/fail2ban/jail.local
     owner: root
     group: root
     mode: "0644"
   notify: Restart fail2ban
+  when: fail2ban_enabled | bool
 
 - name: Enable and start fail2ban
-  systemd:
+  ansible.builtin.systemd_service:
     name: fail2ban
     enabled: true
     state: started
+  when: fail2ban_enabled | bool
 
 - name: Deploy unattended-upgrades config
-  template:
+  ansible.builtin.template:
     src: 50unattended-upgrades.j2
     dest: /etc/apt/apt.conf.d/50unattended-upgrades
     owner: root
@@ -23,7 +33,7 @@
     mode: "0644"
 
 - name: Enable periodic unattended-upgrades
-  copy:
+  ansible.builtin.copy:
     dest: /etc/apt/apt.conf.d/20auto-upgrades
     content: |
       APT::Periodic::Update-Package-Lists "1";

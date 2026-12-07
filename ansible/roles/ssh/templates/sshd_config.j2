@@ -1,21 +1,19 @@
 # /etc/ssh/sshd_config.d/99-nerv.conf
 # Managed by Ansible — MAGI system, NERV
 #
-# SSH is restricted to the AT-Field (Tailscale) interface.
-# New connections from outside the AT-Field will be refused.
+# ufw already limits port 22 to the AT-Field (tailscale0).
 
-# Bind to the AT-Field interface only.
-ListenAddress {{ tailscale_ip.stdout | trim }}
+{% if ssh_listen_at_field_only | bool %}
+# Bind to the AT-Field address only. sshd will not start if tailscaled has
+# not assigned it yet; net.ipv4.ip_nonlocal_bind=1 (docker role) covers that.
+ListenAddress {{ tailscale_ipv4 }}
+{% endif %}
 
 # Authentication
 PermitRootLogin no
 AllowUsers {{ ssh_allowed_users | join(' ') }}
-
-# Disable password authentication.
-# Requires SSH public keys to be deployed to all devices before enabling.
-# Once keys are in place, set this to 'no' and re-run the playbook.
-PasswordAuthentication yes
-# PasswordAuthentication no
+PasswordAuthentication {{ 'yes' if ssh_password_authentication | bool else 'no' }}
+KbdInteractiveAuthentication no
 
 # Hardening
 MaxAuthTries 3
