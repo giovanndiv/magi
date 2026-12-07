@@ -6,17 +6,54 @@ on:
   pull_request:
     branches: [master]
 
+permissions:
+  contents: read
+
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
+      # Actions pinned to commit SHAs, matching gitleaks.yml.
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
       - name: Copy .env.example to .env
         run: cp .env.example .env
 
-      - name: Validate compose config
+      - name: Validate compose config (core + hardware override)
         env:
           COMPOSE_FILE: docker-compose.yml:docker-compose.override.yml
         run: docker compose config --quiet
+
+      # env_file entries point at server-only secret files that are not in the
+      # repo. The runner's Compose stats them even with --no-env-resolution, so
+      # create empty stand-ins (runner only, never committed). Paths follow the
+      # repo convention ${CONFIG_ROOT:-.}/<dir>/<name>.env.
+      - name: Stub server-only env files
+        run: |
+          set -euo pipefail
+          docker compose version
+          # shellcheck disable=SC2016 # literal ${CONFIG_ROOT:-.} in the pattern
+          grep -hoE '\$\{CONFIG_ROOT:-\.\}/[^ "]+\.env' docker-compose.yml ./*/docker-compose.yml \
+            | sed 's|^\${CONFIG_ROOT:-\.}/||' | sort -u \
+            | while read -r f; do
+                if [ ! -e "$f" ]; then mkdir -p "$(dirname "$f")"; : > "$f"; echo "stub: $f"; fi
+              done
+
+      # Every compose file listed in .env.example plus the override, with every
+      # optional profile enabled. Variables in env_file contents are not
+      # resolved (--no-env-resolution).
+      - name: Validate compose config (all files, all profiles)
+        run: |
+          set -euo pipefail
+          COMPOSE_FILE="$(grep '^COMPOSE_FILE=' .env.example | cut -d= -f2-):docker-compose.override.yml"
+          export COMPOSE_FILE
+          docker compose --profile '*' config --no-env-resolution --quiet
+          docker compose --profile '*' config --no-env-resolution --format json > "$RUNNER_TEMP/compose.json"
+
+      # Image pinning and healthcheck conventions (CLAUDE.md). Known violations
+      # are listed in .github/compose-lint-baseline.json; a new one fails.
+      - name: Lint images and healthchecks
+        run: python3 -I .github/scripts/compose_lint.py "$RUNNER_TEMP/compose.json" .github/compose-lint-baseline.json

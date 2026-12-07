@@ -1,0 +1,205 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "MAGI image update policy. Renovate opens PRs only; a human merges and deploys by following docs/playbooks/UPGRADE_IMAGES.md.",
+    "Monthly window: the first Saturday of the month (America/New_York). Security fixes are expedited from the Dependency Dashboard checkbox, not by widening the schedule."
+  ],
+  "extends": ["config:recommended"],
+  "enabledManagers": ["docker-compose", "github-actions"],
+  "timezone": "America/New_York",
+  "schedule": ["* * 1-7 * 6"],
+  "updateNotScheduled": false,
+  "automerge": false,
+  "platformAutomerge": false,
+  "dependencyDashboard": {
+    "enabled": true,
+    "title": "MAGI update dashboard"
+  },
+  "labels": ["dependencies"],
+  "prConcurrentLimit": 20,
+  "prHourlyLimit": 0,
+  "separateMajorMinor": true,
+  "separateMultipleMajor": true,
+  "rebaseWhen": "conflicted",
+  "pinDigests": false,
+  "packageRules": [
+    {
+      "description": "Every compose image PR carries the upgrade checklist. Tags stay as pinned; existing @sha256 pins get digest-update PRs.",
+      "matchManagers": ["docker-compose"],
+      "addLabels": ["image-update"],
+      "prBodyNotes": [
+        "**Do not merge outside a maintenance window.** Deploy by following [`docs/playbooks/UPGRADE_IMAGES.md`](../blob/master/docs/playbooks/UPGRADE_IMAGES.md): release notes, `docker manifest inspect`, whole-directory config backup, pull the rollback image, grab safety, verify."
+      ]
+    },
+    {
+      "description": "Stateless images: one grouped PR per month for minor, patch and digest updates. Stateful images are excluded here and get their own PRs (next rule).",
+      "matchManagers": ["docker-compose"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "matchPackageNames": [
+        "!lscr.io/linuxserver/sonarr",
+        "!lscr.io/linuxserver/radarr",
+        "!lscr.io/linuxserver/lidarr",
+        "!lscr.io/linuxserver/prowlarr",
+        "!lscr.io/linuxserver/bazarr",
+        "!lscr.io/linuxserver/qbittorrent",
+        "!lscr.io/linuxserver/jellyfin",
+        "!lscr.io/linuxserver/sabnzbd",
+        "!lscr.io/linuxserver/calibre-web",
+        "!ghcr.io/seerr-team/seerr",
+        "!ghcr.io/cross-seed/cross-seed",
+        "!ghcr.io/gethomepage/homepage",
+        "!ghcr.io/dani-garcia/vaultwarden",
+        "!ghcr.io/autobrr/autobrr",
+        "!santiagosayshey/profilarr",
+        "!ghcr.io/immich-app/**",
+        "!ghcr.io/paperless-ngx/paperless-ngx",
+        "!ghcr.io/tandoorrecipes/recipes",
+        "!joplin/server",
+        "!ghcr.io/home-assistant/home-assistant",
+        "!ghcr.io/traefik/traefik",
+        "!qmcgaw/gluetun",
+        "!tailscale/tailscale"
+      ],
+      "groupName": "stateless images (monthly)",
+      "groupSlug": "stateless-images-monthly"
+    },
+    {
+      "description": "Stateful images (hold a database or app state under ~/magi): never grouped, one PR per image.",
+      "matchManagers": ["docker-compose"],
+      "matchPackageNames": [
+        "lscr.io/linuxserver/sonarr",
+        "lscr.io/linuxserver/radarr",
+        "lscr.io/linuxserver/lidarr",
+        "lscr.io/linuxserver/prowlarr",
+        "lscr.io/linuxserver/bazarr",
+        "lscr.io/linuxserver/qbittorrent",
+        "lscr.io/linuxserver/jellyfin",
+        "lscr.io/linuxserver/sabnzbd",
+        "lscr.io/linuxserver/calibre-web",
+        "ghcr.io/seerr-team/seerr",
+        "ghcr.io/cross-seed/cross-seed",
+        "ghcr.io/gethomepage/homepage",
+        "ghcr.io/dani-garcia/vaultwarden",
+        "ghcr.io/autobrr/autobrr",
+        "santiagosayshey/profilarr",
+        "ghcr.io/immich-app/**",
+        "ghcr.io/paperless-ngx/paperless-ngx",
+        "ghcr.io/tandoorrecipes/recipes",
+        "joplin/server",
+        "ghcr.io/home-assistant/home-assistant"
+      ],
+      "addLabels": ["stateful"],
+      "prBodyNotes": [
+        "**Stateful image.** Before deploying: stop the container, back up its whole config directory (never a `.db` without its `-wal`), pull the current image as the rollback, and pause autoheal if the release notes mention a database migration."
+      ]
+    },
+    {
+      "description": "Critical path (ingress and VPN; gluetun is being pinned to a full v3.x.y tag separately): never grouped, one PR per image.",
+      "matchManagers": ["docker-compose"],
+      "matchPackageNames": ["ghcr.io/traefik/traefik", "qmcgaw/gluetun"],
+      "addLabels": ["critical-path"],
+      "prBodyNotes": [
+        "**Critical path.** Traefik: re-run the AT-Field access matrix after deploying. Gluetun: qBittorrent shares its network namespace, so apply grab safety and confirm the VPN is healthy and qBittorrent reachable before re-enabling download clients."
+      ]
+    },
+    {
+      "description": "AT-Field exit node (tailscale-vpn, inside Gluetun's namespace). Holds node identity in ./tailscale-vpn/state: never grouped, one PR.",
+      "matchManagers": ["docker-compose"],
+      "matchPackageNames": ["tailscale/tailscale"],
+      "addLabels": ["stateful", "critical-path"],
+      "prBodyNotes": [
+        "**AT-Field exit node.** Back up `./tailscale-vpn/state` whole before deploying (it holds the node key; losing it means re-keying with a new auth key). Keep the version in step with the host tailscaled. After deploying, confirm `nerv-vpn` is online in the AT-Field admin and re-run the exit-node leak test."
+      ]
+    },
+    {
+      "description": "Major updates: always their own PR (separateMajorMinor), never grouped, flagged.",
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["major"],
+      "prBodyNotes": [
+        "**Major version.** Read every release note between the current and target version for breaking changes and one-way database migrations. Downgrade after a migration usually means restoring the backup."
+      ]
+    },
+    {
+      "description": "Immich server, machine-learning and its Postgres image must move together with Immich's own compose release.",
+      "matchPackageNames": ["ghcr.io/immich-app/**"],
+      "groupName": "immich",
+      "groupSlug": "immich"
+    },
+    {
+      "description": "Immich's Postgres and Redis versions are dictated by Immich's release compose file. No major/minor bumps here (a Postgres major needs a dump/restore); only digest refreshes of the pinned tags. Scoped to those two images so immich-server and machine-learning still get updates once pinned.",
+      "matchFileNames": ["immich/docker-compose.yml"],
+      "matchPackageNames": ["ghcr.io/immich-app/postgres", "public.ecr.aws/docker/library/redis"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    },
+    {
+      "description": "linuxserver arr tags, e.g. 6.4.4.10685-ls324 (upstream 4-part version, then the linuxserver build). Tags such as develop-* or nightly-* do not match and are ignored.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "lscr.io/linuxserver/sonarr",
+        "lscr.io/linuxserver/radarr",
+        "lscr.io/linuxserver/lidarr",
+        "lscr.io/linuxserver/prowlarr"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-ls(?<revision>\\d+)$"
+    },
+    {
+      "description": "linuxserver bazarr tags, e.g. v1.6.2-ls369.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["lscr.io/linuxserver/bazarr"],
+      "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-ls(?<build>\\d+)$"
+    },
+    {
+      "description": "linuxserver qBittorrent, libtorrent v1 line only, e.g. libtorrentv1-5.3.1_v1.2.20-ls146. Default (libtorrent v2) tags do not match and are never proposed.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["lscr.io/linuxserver/qbittorrent"],
+      "versioning": "regex:^libtorrentv1-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)_v\\d+\\.\\d+\\.\\d+-ls(?<build>\\d+)$"
+    },
+    {
+      "description": "linuxserver Jellyfin tags, e.g. 12.4ubu2604-ls62 or 10.10.7ubu2404-ls80. The Ubuntu base (ubuNNNN) is not treated as part of the version.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["lscr.io/linuxserver/jellyfin"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?ubu\\d+-ls(?<build>\\d+)$"
+    },
+    {
+      "description": "Upstream release notes. linuxserver images link to the linuxserver wrapper repo by default, so the upstream app's notes are added here.",
+      "matchPackageNames": ["lscr.io/linuxserver/sonarr"],
+      "prBodyNotes": ["Upstream release notes: https://github.com/Sonarr/Sonarr/releases"]
+    },
+    {
+      "matchPackageNames": ["lscr.io/linuxserver/radarr"],
+      "prBodyNotes": ["Upstream release notes: https://github.com/Radarr/Radarr/releases"]
+    },
+    {
+      "matchPackageNames": ["lscr.io/linuxserver/lidarr"],
+      "prBodyNotes": ["Upstream release notes: https://github.com/Lidarr/Lidarr/releases"]
+    },
+    {
+      "matchPackageNames": ["lscr.io/linuxserver/prowlarr"],
+      "prBodyNotes": ["Upstream release notes: https://github.com/Prowlarr/Prowlarr/releases"]
+    },
+    {
+      "matchPackageNames": ["lscr.io/linuxserver/bazarr"],
+      "prBodyNotes": ["Upstream release notes: https://github.com/morpheus65535/bazarr/releases"]
+    },
+    {
+      "matchPackageNames": ["lscr.io/linuxserver/qbittorrent"],
+      "prBodyNotes": ["Upstream release notes: https://www.qbittorrent.org/news"]
+    },
+    {
+      "matchPackageNames": ["lscr.io/linuxserver/jellyfin"],
+      "prBodyNotes": ["Upstream release notes: https://github.com/jellyfin/jellyfin/releases"]
+    },
+    {
+      "description": "GitHub Actions: SHA-pin with a version comment, one grouped monthly PR. claude.yml is left on floating tags by earlier decision (docs/backlog.md).",
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions",
+      "groupSlug": "github-actions"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchFileNames": ["!.github/workflows/claude.yml"],
+      "pinDigests": true
+    }
+  ]
+}

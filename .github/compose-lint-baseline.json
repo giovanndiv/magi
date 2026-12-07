@@ -1,0 +1,88 @@
+{
+  "calibre-web": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "cleanuparr": {
+    "hc-curl": "pre-existing 2026-12-06; switch to wget or native check (backlog: Healthchecks)",
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "dhcp-relay": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "homeassistant": {
+    "hc-curl": "pre-existing 2026-12-06; switch to wget or native check (backlog: Healthchecks)",
+    "hc-no-start-period": "pre-existing 2026-12-06 (backlog: Healthchecks)",
+    "hc-no-timeout": "pre-existing 2026-12-06 (backlog: Healthchecks)",
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "homeassistant-backup": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "immich-backup": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "immich-machine-learning": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "immich-redis": {
+    "hc-no-start-period": "pre-existing 2026-12-06 (backlog: Healthchecks)",
+    "hc-no-timeout": "pre-existing 2026-12-06 (backlog: Healthchecks)",
+    "image-floating": "pre-existing 2026-12-06; partial tag, pin to a full version (backlog: Pin remaining floating images)"
+  },
+  "immich-server": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "jellyfin": {
+    "hc-curl": "pre-existing 2026-12-06; switch to wget or native check (backlog: Healthchecks)"
+  },
+  "joplin": {
+    "hc-no-start-period": "pre-existing 2026-12-06 (backlog: Healthchecks)",
+    "hc-no-timeout": "pre-existing 2026-12-06 (backlog: Healthchecks)",
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "joplin-backup": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "lidarr": {
+    "hc-curl": "pre-existing 2026-12-06; switch to wget or native check (backlog: Healthchecks)",
+    "hc-no-start-period": "pre-existing 2026-12-06 (backlog: Healthchecks)",
+    "hc-no-timeout": "pre-existing 2026-12-06 (backlog: Healthchecks)",
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "mosquitto": {
+    "hc-no-start-period": "pre-existing 2026-12-06 (backlog: Healthchecks)",
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "paperless-backup": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "paperless-broker": {
+    "image-floating": "pre-existing 2026-12-06; partial tag, pin to a full version (backlog: Pin remaining floating images)"
+  },
+  "paperless-webserver": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "privoxy": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "recyclarr": {
+    "image-floating": "pre-existing 2026-12-06; partial tag, pin to a full version (backlog: Pin remaining floating images)"
+  },
+  "sabnzbd": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "suggestarr": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "tandoor": {
+    "hc-no-start-period": "pre-existing 2026-12-06 (backlog: Healthchecks)",
+    "hc-no-timeout": "pre-existing 2026-12-06 (backlog: Healthchecks)",
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "tandoor-backup": {
+    "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
+  },
+  "vpn": {
+    "image-floating": "pre-existing 2026-12-06; partial tag, pin to a full version (backlog: Pin remaining floating images)"
+  }
+}

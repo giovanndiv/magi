@@ -17,6 +17,8 @@ Match the intent to the playbook:
   containing secrets, external API calls, or destructive actions →
   **[`CONFIGURE_SERVICE.md`](CONFIGURE_SERVICE.md)**. This can run **standalone**,
   or as a **second pass after `ADD_SERVICE.md`** has deployed the compose block.
+- **Upgrading a pinned image** (a Renovate PR, the monthly window, or an
+  expedited security fix) → **[`UPGRADE_IMAGES.md`](UPGRADE_IMAGES.md)**.
 
 The tell for CONFIGURE vs ADD: if bringing the service to life requires authoring
 a config file with API keys, external URLs, data paths, or destructive-action
@@ -98,6 +100,7 @@ summary.
 | [`ADD_SERVICE.md`](ADD_SERVICE.md) | Add a new service whose config is derivable from stack conventions. | `feat/add-<service>` |
 | [`REMOVE_SERVICE.md`](REMOVE_SERVICE.md) | Cleanly decommission an existing service. | `chore/remove-<service>` |
 | [`CONFIGURE_SERVICE.md`](CONFIGURE_SERVICE.md) | Configure a service whose value lives in a hand-authored, secret-bearing config file. | `feat/configure-<service>` |
+| [`UPGRADE_IMAGES.md`](UPGRADE_IMAGES.md) | Deploy a pinned-image bump: release notes, manifest check, whole-dir backup, rollback image, autoheal pause, grab safety, verify. | Renovate's `renovate/*` branch, or `chore/bump-<service>` |
 
 ## Future playbooks (roadmap — not yet built)
 
