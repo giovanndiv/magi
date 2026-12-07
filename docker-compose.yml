@@ -435,7 +435,8 @@ services:
     profiles:
       - cross-seed
   unpackerr:
-    image: ghcr.io/unpackerr/unpackerr:latest
+    # Pinned to the version already running (same image index digest as the old :latest pull).
+    image: ghcr.io/unpackerr/unpackerr:v1.0.0
     container_name: unpackerr
     volumes:
       - ${DOWNLOAD_ROOT}:/data/torrents
@@ -443,10 +444,19 @@ services:
     user: ${USER_ID}:${GROUP_ID}
     environment:
       - TZ=${TIMEZONE}
+      # PATHS_0 is the fallback download path; the default (/downloads) is not mounted here.
       - UN_SONARR_0_URL=http://sonarr:8989
       - UN_SONARR_0_API_KEY=${SONARR_API_KEY}
+      - UN_SONARR_0_PATHS_0=/data/torrents
+      - UN_SONARR_1_URL=http://sonarr-anime:8990
+      - UN_SONARR_1_API_KEY=${SONARR_ANIME_API_KEY}
+      - UN_SONARR_1_PATHS_0=/data/torrents
       - UN_RADARR_0_URL=http://radarr:7878
       - UN_RADARR_0_API_KEY=${RADARR_API_KEY}
+      - UN_RADARR_0_PATHS_0=/data/torrents
+      - UN_RADARR_1_URL=http://radarr-anime:7979
+      - UN_RADARR_1_API_KEY=${RADARR_ANIME_API_KEY}
+      - UN_RADARR_1_PATHS_0=/data/torrents
     security_opt:
       - no-new-privileges:true
     logging:
