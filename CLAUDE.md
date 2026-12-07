@@ -190,6 +190,14 @@ Authorized owner browsers use the arr and qBittorrent UIs without individual log
 
 **Never `docker restart vpn` on its own.** qBittorrent shares the vpn container's network namespace and is not reattached when vpn restarts, so it sits with no network until autoheal restarts it (~10 min). The same goes for `nerv-vpn-ts` (the AirVPN exit node, profile `exit-node`). Restart vpn, wait for it to be healthy, then restart qbittorrent and nerv-vpn-ts. The daily 04:00 cron does exactly this (see `docs/setup-runbook.md` §3.9).
 
+#### DNS on the AT-Field
+
+- **Tailnet DNS (Tailscale admin console):** the global nameserver is AdGuard on nerv's AT-Field IP, with **Override DNS** on and **Use with exit node** on. Every tailnet device, including one using an exit node, gets ad blocking and `*.geo-front.net` resolution.
+- **nerv itself** runs `tailscale set --accept-dns=false`. Otherwise nerv would depend on its own AdGuard for DNS.
+- **Why "Use with exit node" is required:** Gluetun's resolver refuses `geo-front.net` answers (DNS rebinding protection: the answer is a private-range address). Without the tailnet nameserver, a device on nerv-vpn could not resolve the services.
+- **Lesson (2026-12-07):** Docker containers copy the host resolver when they start. After any change to nerv's own DNS, restart the containers, or they keep a stale upstream and return SERVFAIL. Do not restart vpn alone (see above); vpn-namespace members (qbittorrent, nerv-vpn-ts) use Gluetun's DNS and are not affected.
+- **If nerv is down, tailnet devices lose DNS.** Turn Tailscale off on the device until nerv is back. Warn the owner before planned maintenance.
+
 ### Active Services
 
 All services accessible via subdomain routing on `geo-front.net`:
@@ -272,6 +280,16 @@ Rules that must hold:
   - **Never print values.** Pass secrets to curl through mode-600 files (`-H @file`, `--data-binary @file`), not argv.
   - **If `bw status` says `unauthenticated`**, re-login with `bw login magi-agent@geo-front.net --passwordfile ~/.config/bw-service-pass`.
   - **Personal passwords stay in the user's personal vault**, which the service account cannot see.
+  - **AdGuard Home admin** credentials are in `services` ("AdGuard Home admin"), so agents can use the AdGuard API.
+- **Secret config files are mode 600** (gendo-owned files holding passwords, keys or tokens; set 2026-12-07). Create new secret files at 600.
+- **Jellyfin 24h scheduled tasks** (clean log, clean cache, subtitles, audio normalization) also have daily triggers at 04:30–05:00. An interval trigger re-arms on every restart, so frequent restarts had postponed them for months. Keep the daily triggers.
+
+### Backups
+
+- **Local restic** (interim): `~/bin/magi-local-backup.sh`, gendo cron 03:17, repo `/mnt/disk1/backups/restic-magi`, log `~/backups/restic-magi.log`. Do a restore test monthly. The repo password is also kept off-server.
+- **Vaultwarden offsite:** `vaultwarden-backup` uploads a daily encrypted zip to Google Drive. The zip includes the db and the whole `vw-data` (including `rsa_key.pem`). Restore per `vaultwarden/README.md`.
+- **Recovery secrets** (zip password, `bw` service password, Vaultwarden master password, restic password) are kept off-server in Google Password Manager and on paper. Source item: "nerv recovery secrets" in Vaultwarden `services`.
+- **Still pending:** offsite backup of `~/magi` (D-2). The rclone shared Google client_id is retiring; switch to the owner's own client_id (see backlog).
 
 ### Grab safety (private trackers)
 
@@ -285,6 +303,18 @@ Any arr or autobrr that can reach an indexer while qBittorrent is down can still
 - Never name private trackers in files. In tool output, select counts or flags, never indexer names or URLs (announce URLs contain passkeys).
 
 ### AT-Field exit nodes
+
+Which exit node to pick on a device:
+
+| Exit node | Use it for | Sites see |
+|---|---|---|
+| None | Everyday use; ads are still blocked via AdGuard | Your current network |
+| **nerv-vpn** | Privacy from the local network/ISP (cafés, travel, any untrusted Wi-Fi) | AirVPN (e.g. server "Helvetios") |
+| **nerv** | Appearing at home: streaming services, home-region sites | The home IP |
+
+- Streaming services often block VPN IPs, so use **nerv** (not nerv-vpn) for them.
+- Speed through either exit node is limited by the home upload bandwidth.
+- Exit use is for owner devices only (tailnet policy).
 
 - **nerv** (host tailscaled, `tailscale set --advertise-exit-node`): traffic exits via the home ISP (home IP). For streaming and "look like home".
 - **nerv-vpn** (container `nerv-vpn-ts`, compose profile `exit-node`): Tailscale in userspace mode inside the vpn (Gluetun) network namespace, tag `tag:nerv-vpn`. Exit traffic leaves via AirVPN under Gluetun's kill switch and fails closed if the tunnel is down. Its auth key lives in Vaultwarden (`services`, "tailscale nerv-vpn authkey"); state in `tailscale-vpn/` (gitignored).
