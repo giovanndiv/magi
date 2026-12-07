@@ -65,4 +65,5 @@ ansible/*.retry
 magi.code-workspace
 
 # General
-.DS_Store/tailscale-vpn/
+.DS_Store
+/tailscale-vpn/

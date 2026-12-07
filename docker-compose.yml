@@ -491,7 +491,7 @@ services:
   # proxied to 127.0.0.1:<port> in the vpn namespace (Gluetun control server
   # :8000, health :9999, DNS :53, qBittorrent :8080 with bypass_local_auth).
   # The tailnet policy MUST grant no inbound ports to tag:nerv-vpn
-  # (see D-tailnet-policy.hujson). Do not use --shields-up: it also drops
+  # (see CLAUDE.md "AT-Field exit nodes"). Do not use --shields-up: it also drops
   # exit-node traffic.
   tailscale-vpn:
     # Pinned. v1.104.7 == :stable on 2026-12-07 (index digest
@@ -525,9 +525,9 @@ services:
       # reachable from the whole nerv Docker network via vpn:9002).
       - TS_ENABLE_HEALTH_CHECK=true
       - TS_LOCAL_ADDR_PORT=127.0.0.1:9002
-      # Optional, only with an AirVPN forwarded port for direct connections
-      # (G-owner-steps.md step 3); keep in sync with FIREWALL_VPN_INPUT_PORTS:
-      # - TS_TAILSCALED_EXTRA_ARGS=--port=${AIRVPN_TS_PORT}
+      # Optional, for direct (non-relayed) connections: forward a second AirVPN
+      # port, add it to the vpn service's FIREWALL_VPN_INPUT_PORTS, then set
+      # TS_TAILSCALED_EXTRA_ARGS=--port=<that port>. Not used today.
       - TZ=${TIMEZONE}
     volumes:
       - ${CONFIG_ROOT:-.}/tailscale-vpn/state:/var/lib/tailscale
