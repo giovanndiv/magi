@@ -282,6 +282,7 @@ Any arr or autobrr that can reach an indexer while qBittorrent is down can still
 ### PT ratio building (autobrr)
 
 Set up 2026-12-06 to build ratio on one PT by grabbing fresh freeleech releases.
+- **The exact PT rules live in Vaultwarden, not here** (the repo is public): the notes of the PT login item in `services` hold the minimum seed time and ratio, the tracker-vs-client ratio caveat, the HnR warning threshold, the download-slot rule and the required IRC identification mechanism. Read them before changing any PT limit, filter or IRC setting.
 - **PT rules that shape the setup:** seed every torrent to the PT's minimum seed time or ratio, whichever comes first, or it is a hit-and-run. A low ratio restricts download slots. DHT, PeX and Local Peer Discovery must be off.
 - **IRC:** the PT IRC network in autobrr must use the identification mechanism the PT's rules require; the wrong one causes rapid connect/disconnect loops, which can get the account banned. The bot joins only the PT's announce channel; never add it to any other channel.
 - **qBittorrent:** DHT, PeX and LPD are off globally. Global share limits are off. Category `pt-fl` saves to `/data/torrents/pt-fl` and carries the cleanup limits below. No arr watches it. Automatic torrent management is the default for new torrents, and the arr categories (`tv-sonarr`, `tv-sonarr-anime`, `radarr`, `radarr-anime`) save to their own `/data/torrents/<category>` folders.
