@@ -47,15 +47,15 @@
 - **Open question: USER_ID.** CLAUDE.md says USER_ID/GROUP_ID should match shinji, and the TRaSH chown example uses shinji. But `.env` has USER_ID=1000 (gendo), the pool roots are owned 1000:1000, and Known Issues → Permissions says containers run as gendo. Decide which is correct and fix the other.
 - Flaresolverr/Byparr healthcheck: the running container's healthcheck calls curl with a 15m interval (contradicts the wget convention and the "Byparr: removed broken compose healthcheck" note). Check what image and healthcheck are actually deployed.
 - Consider upgrading RAM from 16GB if running LLM (Ollama) in future
-- Autobrr IRC announce: configure DC and SP IRC announce in autobrr Settings → IRC. Then create filters routing TV/anime/movies to correct arr instances.
-- qBittorrent seeding rules: verify minimum seed time and ratio are set correctly for each private tracker category to avoid HnR violations on DC (5 days / 1.0) and SP (10 days / 1.0).
+- Autobrr IRC announce: configure IRC announce for private trackers A and B in autobrr Settings → IRC. Then create filters routing TV/anime/movies to correct arr instances.
+- qBittorrent seeding rules: verify minimum seed time and ratio are set correctly for each private tracker category to avoid HnR violations (seed per each tracker's rules).
 - ~~LVM restructure~~: superseded (2026-11). The drives were rebuilt as a mergerfs pool with `category.create=pfrd`, which makes hardlinks work across both disks (proof tests T1–T5 passed). LVM is not needed.
 - Replace copies with hardlinks: run `hardlink -v /mnt/data/torrents /mnt/data/media` to convert existing duplicate files to hardlinks. Already run on May 20 2026 for existing library. Re-run after any bulk imports.
 - Traefik binds 0.0.0.0 on ports 80/443 and relies solely on ufw to block public access. An external test from a non-tailnet, non-LAN network (cellular, IPv6) confirmed the ports are NOT publicly reachable, so ufw is holding. But Docker is known to sometimes insert iptables rules that bypass ufw, and IPv6 is the likelier leak path. If any service ever appears reachable off-Tailscale, this is the first thing to re-check. Binding Traefik to the Tailscale interface would close it permanently, but hardcodes a Tailscale IP that can change and introduces a boot-ordering risk where Traefik fails to bind if Tailscale is not yet up.
 - apt upgrade on nerv — 103 packages pending, Debian bumped 13.4 to 13.5. Do during a maintenance window when cross-seed is idle and no seeding is at risk; check for a required reboot afterward and confirm the VPN container and qBittorrent come back healthy.
 
 ### Services To Add
-- ✓ **PT ratio-building cleanup** (T-0103) live 2026-12-06 via pt-fl category share limits (see CLAUDE.md). Remaining: remove `pt-fl` torrents only once seeded 240 h OR ratio >= 1.0, whichever first. Never earlier (hit-and-run). After a day of data, size the daily cap (T-0104) from real upload throughput, not storage.
+- ✓ **PT ratio-building cleanup** (T-0103) live 2026-12-06 via pt-fl category share limits (see CLAUDE.md). Remaining: remove `pt-fl` torrents only once the PT's minimum seed time OR ratio is met, whichever first (the category share limits handle this). Never earlier (hit-and-run). After a day of data, size the daily cap (T-0104) from real upload throughput, not storage.
 - **Cross-seed daemon mode**: the recovery run used a one-shot `dataDirs` search config. Strip `dataDirs` and switch cross-seed to daemon mode for ongoing cross-seeding of new downloads. When doing so, watch for injected torrents landing stopped/"done" and not announcing.
 - Immich: photo management, add when ready (note: needs ~3-4GB RAM, heaviest service)
 - Ollama + Open WebUI: local LLM, CPU only at 16GB RAM, expect ~5-10 tok/sec
@@ -80,9 +80,8 @@
 
 ### Configuration
 - Vaultwarden backup: configured rclone-backup with Google Drive (RcloneBackup remote), daily 2am cron, 30 day retention, zip encrypted. Backup verified working. ✔
-- DC: added to Prowlarr with general tag, seed ratio 1.0, seed time 7200 minutes. IRC announce setup pending in autobrr.
-- SP: added to Prowlarr with general tag, seed ratio 1.0, seed time 14400 minutes. IRC announce setup pending in autobrr.
-- Autobrr filters for SP and DC: pending — need IRC announce configured and filters created for TV, anime, movies routing
+- Private trackers A and B: added to Prowlarr with general tag, seed ratio and seed time per each tracker's rules. IRC announce setup pending in autobrr.
+- Autobrr filters for private trackers A and B: pending — need IRC announce configured and filters created for TV, anime, movies routing
 - Profilarr v2 migration: pending — v2 released May 2026, not compatible with v1. Wait for stability before migrating. New image will be ghcr.io/dictionarry-hub/profilarr:latest
 - Gluetun control server auth: pending — Gluetun will require auth on /v1/vpn/status in v3.40. Configure before upgrading.
 - Quality Definitions: 1080p max sizes set 2026-12-06 from real release samples, not TRaSH (MiB/min; preferred = max). Radarr: WEBDL/WEBRip-1080p 180, Bluray-1080p 260. Sonarr: WEBDL/WEBRip-1080p 130. Radarr Anime: WEBDL/WEBRip-1080p 150, Bluray-1080p 260. Sonarr Anime unchanged (WEB 130, Bluray 155, HDTV 125); anime TV was not tuned, by owner decision. Min sizes unchanged. Upgrades stay off on all four profiles. ✔
@@ -265,7 +264,7 @@ Cross-seed matches data you already hold against torrents on your other trackers
 Search is a cheap call that succeeds while the actual torrent-file fetch through Prowlarr fails (e.g. tracker returning an error page instead of a `.torrent`, or a download restriction). Diagnose by checking the Prowlarr-side download error, not just the arr's indexer status.
 
 ### PT unsatisfied-torrents incident (resolved)
-Root cause was a per-indexer seed-time value that counted download time toward the seed window, so torrents fell short of the 10-day minimum; a downstream removal then deleted them. Fixed by removing the bad timer (everything now seeds indefinitely), recovering all on-disk content via cross-seed, and requesting a staff waiver for the genuinely-unrecoverable remainder (deleted data / bulk-removed torrents). Set PT per-indexer seed time correctly going forward.
+Root cause was a per-indexer seed-time value that counted download time toward the seed window, so torrents fell short of the tracker's minimum seed time; a downstream removal then deleted them. Fixed by removing the bad timer (everything now seeds indefinitely), recovering all on-disk content via cross-seed, and requesting a staff waiver for the genuinely-unrecoverable remainder (deleted data / bulk-removed torrents). Set PT per-indexer seed time correctly going forward.
 
 ## Dev Machine Setup (WSL Ubuntu 24.04)
 
