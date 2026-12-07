@@ -7,6 +7,7 @@
 - **qBittorrent restart plan:** all 181 old torrents have no data on the pool (0 matches), and many announce with a revoked passkey. Remove the torrent entries before qBittorrent announces, then rebuild ratio via cross-seed (data-based) against the restored library. Update autobrr's tracker keys from Vaultwarden before re-enabling its filters.
 - **Pin remaining floating images**: prowlarr, byparr, profilarr, traefik-certs-dumper, autoheal, watchtower, vaultwarden, rclone-backup, adguardhome and dozzle were pinned 2026-12-06 to the versions already running. Still floating: unpackerr, traefik (`3.6`), gluetun (`v3`), and the images of services that are off (profile-gated services and the optional compose files). Watchtower no longer updates any of the pinned images, including itself. Autoheal and rclone-backup are pinned by digest (no versioned tag matched): to bump one, read the release notes, then replace the `@sha256:` value with the digest that `docker buildx imagetools inspect <image>:latest` prints.
 - **Healthchecks:** many compose healthchecks still use curl with no timeout or start_period (against the CLAUDE.md rule). A long start_period on Jellyfin would remove the need to pause autoheal during migrations.
+- **Reboot test + BIOS update (at the machine):** do a supervised reboot to prove boot order after the 2026-12 changes (pool mount, Docker after the pool, Traefik on the AT-Field IP via `ip_nonlocal_bind`, both exit nodes, claude-rc), then the BIOS update below in the same visit.
 - **BIOS update** (priority, security): nerv runs HP BIOS Q01 Ver. 02.04.01 from 2018-09-13. Get the current Q01 BIOS for the EliteDesk 800 G4 SFF from HP's support site and read its release notes (security fixes such as Intel CPU microcode and firmware advisories). fwupd is not installed. The likely route is HP's BIOS-integrated update from USB or network (F10 setup). Do it while physically at the machine, with a UPS or at least no outage risk, and with services stopped. Afterwards, re-check boot order, that SATA mode is AHCI, and that the NVMe still boots.
 - **Host hardening review** (findings from a read-only check on 2026-12-05; fixes still to plan, each through the reviewer pass plus go):
   - **SSH**: sshd listens on all interfaces (`0.0.0.0:22`/`[::]:22`) with default settings (password auth allowed), BUT ufw (default deny incoming) only allows 22 on `tailscale0` — verified 2026-12-05 with `sudo ufw status verbose` (also 41641/udp Tailscale, 445/139 Samba on tailscale0 only). So SSH is NOT reachable from LAN/internet. Remaining hardening: key-only auth (`PasswordAuthentication no`) and `PermitRootLogin no`, done carefully so you can't lock yourself out (test a second session with the key first).
@@ -27,7 +28,7 @@
 - Daily VPN restart cron ✓. Fixed 2026-12-06: it now restarts vpn, waits for healthy, then restarts qbittorrent (the old plain `docker restart vpn` left qBittorrent without network for ~10 min daily until autoheal). Possible later test (T-0105): Gluetun's own health check (`HEALTH_RESTART_VPN=on`) may make the cron unnecessary; disable it for a week and watch Gluetun logs for internal "restarting VPN" events.
 - ~~Set up snapraid alongside mergerfs for parity protection~~: decided against (2026-12-05). The pool holds only re-downloadable media, so it is mergerfs-only with no parity. A failed drive means re-downloading its files.
 - **Replacement disk2** (warranty, pending): when it arrives, follow `docs/setup-runbook.md` §1.5 and `~/storage-rebuild-checkpoint.md`. In order: power off and install (confirm POST passes, no error 301); identify by serial; SMART baseline file plus long test (~24h); wipefs/parted/mkfs by by-id with label `disk2`; restore its fstab line with the NEW UUID and the two-branch mergerfs line (kept commented in /etc/fstab); verify (by file path), daemon-reload, mount, restart the pool via systemctl; re-run proof tests T1–T5. No data rebuild is needed: disk2 held no data when it failed. Restarting the pool needs either a sudoers rule for `systemctl restart mnt-data.mount` or a reboot while the user is at the machine.
-- **Back up `~/magi` (service configs and databases)**: the arr libraries, Jellyfin history and Vaultwarden data are all on the single NVMe. The only offsite backup today is vaultwarden-backup (Vaultwarden data only).
+- **Back up `~/magi` (service configs and databases)**: the arr libraries, Jellyfin history and Vaultwarden data are all on the single NVMe. ✓ Interim local restic backup to disk1 installed 2026-12-07 (see CLAUDE.md "Backups"). Still pending: an offsite copy (D-2); today the only offsite backup is vaultwarden-backup (Vaultwarden data only).
 - **vaultwarden-backup: switch rclone to your own Google client_id** (deferred 2026-12-05).
   - **Status:** backups WORK. Daily 02:00 uploads to Drive were verified (backup.20261204/05.zip present; gaps only on days nerv was off). The "couldn't find root directory ID" errors are only the container's startup check failing right after a boot, before the network is up; it restarts and recovers.
   - **Risk:** the remote uses rclone's SHARED Google Drive client_id, which rclone says "will stop working during 2026" (no date given). When it does, uploads stop silently.
@@ -36,7 +37,11 @@
     2. On a PC with a browser: `rclone authorize "drive" "<client_id>" "<client_secret>"` (syntax confirmed on rclone v1.76.0), then accept the "unverified app" screen and copy the token.
     3. On nerv: back up `~/magi/vaultwarden/backup/rclone/rclone.conf`, then `docker exec -it vaultwarden-backup rclone config` → edit `RcloneBackup` → set client_id and client_secret → no auto-browser → paste the token.
     4. Verify: `rclone lsf` works and the "shared client_id" NOTICE is gone.
-  - **Also:** `rclone.conf` is world-readable (`-rw-rw-r--`, contains the OAuth token), so `sudo chmod 660` it. Add a freshness check (warn if the newest backup in Drive is older than ~2 days), since failures are silent.
+  - ✓ `rclone.conf` permissions tightened (2026-12-06), and all secret config files are mode 600 (2026-12-07). Still to do: add a freshness check (warn if the newest backup in Drive is older than ~2 days), since failures are silent.
+- **Router DHCP reservation for nerv**: nerv's LAN address comes from DHCP and changed once already (the old AdGuard rewrite pointed at a dead address). Reserve it on the router. Optional: use AdGuard as the LAN DNS for devices not on the AT-Field.
+- **Rotate the zip password and the `bw` service password** to long random values (both are short today, and the backup zip uses weak ZipCrypto). Update the off-server copies (owner-held copies) and the "nerv recovery secrets" item.
+- **Install the Renovate GitHub app** for image and action update PRs (the local update-automation draft waits for it).
+- **Phone alerts**: create a Healthchecks.io account and wire the drafted alerting (backup freshness, container health) to the phone.
 - **UPS for nerv**: a power outage on 2026-12-02 caused an unclean shutdown. disk1 came back clean, but the pool will hold real data soon.
 - **Storage rebuild follow-ups** (see `~/storage-rebuild-checkpoint.md`):
   - Bring homepage back. It mounts /mnt/data, so the pool must be up.
@@ -51,11 +56,20 @@
 - qBittorrent seeding rules: verify minimum seed time and ratio are set correctly for each private tracker category to avoid HnR violations (seed per each tracker's rules).
 - ~~LVM restructure~~: superseded (2026-11). The drives were rebuilt as a mergerfs pool with `category.create=pfrd`, which makes hardlinks work across both disks (proof tests T1–T5 passed). LVM is not needed.
 - Replace copies with hardlinks: run `hardlink -v /mnt/data/torrents /mnt/data/media` to convert existing duplicate files to hardlinks. Already run on May 20 2026 for existing library. Re-run after any bulk imports.
-- Traefik binds 0.0.0.0 on ports 80/443 and relies solely on ufw to block public access. An external test from a non-tailnet, non-LAN network (cellular, IPv6) confirmed the ports are NOT publicly reachable, so ufw is holding. But Docker is known to sometimes insert iptables rules that bypass ufw, and IPv6 is the likelier leak path. If any service ever appears reachable off-Tailscale, this is the first thing to re-check. Binding Traefik to the Tailscale interface would close it permanently, but hardcodes a Tailscale IP that can change and introduces a boot-ordering risk where Traefik fails to bind if Tailscale is not yet up.
+- ✓ (2026-12-07, PR #66 cutover) Traefik no longer binds 0.0.0.0 on 80/443: it binds only on the AT-Field IP, with no LAN web access, and `ip_nonlocal_bind` covers the boot-order risk (see CLAUDE.md Networking). If any service ever appears reachable off the AT-Field, re-check Docker iptables rules and IPv6 first.
 - apt upgrade on nerv — 103 packages pending, Debian bumped 13.4 to 13.5. Do during a maintenance window when cross-seed is idle and no seeding is at risk; check for a required reboot afterward and confirm the VPN container and qBittorrent come back healthy.
 
+#### Done (2026-12-07)
+- **AT-Field-only web access (PR #66 cutover)**: Traefik on the AT-Field IP only, two-tier allowlist, owner device tests passed. ✓ 2026-12-07
+- **Exit nodes**: `nerv` (home IP) and `nerv-vpn` (AirVPN, PR #71) deployed and tested; tailnet DNS works through both. ✓ 2026-12-07
+- **Vaultwarden backup includes `rsa_key.pem`** (PR #70): the zip holds the db plus all of `vw-data`; verified from Drive. ✓ 2026-12-07
+- **Jellyfin stalled 24h tasks**: run once and given daily 04:30–05:00 triggers. ✓ 2026-12-07
+- **Secret file modes**: secret config files set to 600. ✓ 2026-12-07
+- **Recovery secrets custody**: zip, `bw` service, Vaultwarden master and restic passwords copied off-server (owner-held copies). ✓ 2026-12-07
+- **Repo genericization (PR #69)**: generic private-tracker wording; PT rules moved to the Vaultwarden PT item. History not rewritten (owner decision). ✓ 2026-12-07
+
 ### Services To Add
-- ✓ **PT ratio-building cleanup** (T-0103) live 2026-12-06 via pt-fl category share limits (see CLAUDE.md). Remaining: remove `pt-fl` torrents only once the PT's minimum seed time OR ratio is met, whichever first (the category share limits handle this). Never earlier (hit-and-run). After a day of data, size the daily cap (T-0104) from real upload throughput, not storage.
+- ✓ **PT ratio-building cleanup** (T-0103) live 2026-12-06 via pt-fl category share limits (see CLAUDE.md); ratio limit raised 1.0 → 1.05 on 2026-12-07 for tracker-ratio margin. Remaining: remove `pt-fl` torrents only once the PT's minimum seed time OR ratio is met, whichever first (the category share limits handle this). Never earlier (hit-and-run). After a day of data, size the daily cap (T-0104) from real upload throughput, not storage.
 - **Cross-seed daemon mode**: the recovery run used a one-shot `dataDirs` search config. Strip `dataDirs` and switch cross-seed to daemon mode for ongoing cross-seeding of new downloads. When doing so, watch for injected torrents landing stopped/"done" and not announcing.
 - Immich: photo management, add when ready (note: needs ~3-4GB RAM, heaviest service)
 - Ollama + Open WebUI: local LLM, CPU only at 16GB RAM, expect ~5-10 tok/sec
@@ -101,7 +115,7 @@
 - Seerr: setup wizard complete, connected to Jellyfin, Sonarr, Sonarr-anime, Radarr, Radarr-anime ✓
 - Subdomain routing: all active services migrated from path-prefix to subdomain routing ✓
 - Wildcard TLS cert: configured in Traefik, covers *.geo-front.net ✓
-- AdGuard DNS rewrite: updated to wildcard *.geo-front.net → <server-lan-ip> ✓
+- AdGuard DNS rewrite: wildcard *.geo-front.net → nerv's AT-Field IP (since the AT-Field cutover); tailnet DNS uses AdGuard as its global nameserver (see CLAUDE.md "DNS on the AT-Field") ✓ 2026-12-07
 - Prowlarr: indexers added, connected to all four arr instances ✓
 - Sonarr/Radarr/Sonarr-anime/Radarr-anime: root folders configured, quality profiles synced
   via Recyclarr, connected to Prowlarr and qBittorrent ✓
