@@ -1,8 +1,17 @@
+# Log rotation (D-4): Docker's json-file driver does not rotate by default.
+# YAML anchors do not cross compose files, so each file defines its own copy.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   paperless-webserver:
     image: ghcr.io/paperless-ngx/paperless-ngx:latest
     container_name: paperless_webserver
     restart: always
+    logging: *default-logging
     depends_on:
       - paperless-broker
     volumes:
@@ -40,6 +49,7 @@ services:
     image: docker.io/library/redis:8
     container_name: paperless_broker
     restart: always
+    logging: *default-logging
     volumes:
       - paperless-redis:/data
     profiles:
@@ -63,6 +73,7 @@ services:
     depends_on:
       - paperless-webserver
     restart: always
+    logging: *default-logging
     profiles:
       - paperless-backup
 
