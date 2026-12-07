@@ -51,7 +51,7 @@ I am running it in Ubuntu Server 22.04; I also tested this setup on a [Synology 
   - [Synology Quirks](#synology-quirks)
     - [Free Ports 80 and 443](#free-ports-80-and-443)
     - [Install Synology WireGuard](#install-synology-wireguard)
-    - [Free Port 1900](#free-port-1900)
+    - [Port 1900 No Longer Needed](#port-1900-no-longer-needed)
     - [User Permissions](#user-permissions)
     - [Synology DHCP Server and Adguard Home Port Conflict](#synology-dhcp-server-and-adguard-home-port-conflict)
   - [Use Separate Paths for Torrents and Storage](#use-separate-paths-for-torrents-and-storage)
@@ -531,11 +531,12 @@ For DSM 7.1, download and install the package corresponding to your NAS CPU arch
 As specified in the [project's README](https://github.com/vegardit/synology-wireguard#installation),
 the package must be run as `root` from the command line: `sudo /var/packages/WireGuard/scripts/start`
 
-### Free Port 1900
+### Port 1900 No Longer Needed
 
-Jellyfin will fail to run by default since the port 1900
-[is not free](https://lookanotherblog.com/resolve-port-1900-conflict-between-plex-and-synology/).
-You may free it by going to Control Panel > File Services > Advanced > SSTP > Untick `Enable Windows network discovery`.
+Jellyfin no longer publishes its LAN discovery ports (UDP 1900 for DLNA/SSDP, UDP 7359 for client auto-discovery).
+Web and app access go through Traefik on the AT-Field
+(see [AT-Field web access](docs/playbooks/AT_FIELD_WEB_ACCESS.md)), so there is no port 1900 conflict to resolve.
+Clients must be added by URL instead of being discovered on the LAN.
 
 ### User Permissions
 

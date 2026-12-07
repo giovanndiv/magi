@@ -343,7 +343,7 @@ crontab -e
 
 ### 3.11 AdGuard DNS Wildcard Rewrite
 - Navigate to AdGuard → Filters → DNS Rewrites
-- Remove any LAN-address rewrite for `*.geo-front.net`. If a local override is needed, point it at the server’s AT-Field IPv4.
+- Rewrite `*.geo-front.net` → the server’s AT-Field IPv4 (never the LAN IP: Traefik listens only on the AT-Field). Keeping a local rewrite means names still resolve during a WAN or upstream DNS outage.
 - Follow [AT-Field deployment and acceptance](playbooks/AT_FIELD_WEB_ACCESS.md) for access on home Wi-Fi and remote networks.
 
 ### 3.12 Vaultwarden

@@ -30,6 +30,28 @@
       - docker-compose-plugin
     update_cache: true
 
+# Traefik publishes 80/443 only on the AT-Field IPv4. Docker binds that host
+# address when it starts the container, and the bind fails with "cannot assign
+# requested address" if tailscaled has not configured tailscale0 yet. A restart
+# policy does not retry a container that never started. Allowing non-local
+# IPv4 binds removes the boot-order dependency. See
+# docs/playbooks/AT_FIELD_WEB_ACCESS.md (Boot order).
+- name: Allow binding the AT-Field IPv4 before tailscale0 is up
+  copy:
+    dest: /etc/sysctl.d/60-at-field-nonlocal-bind.conf
+    content: |
+      # Managed by ansible (magi). Lets Docker publish Traefik on the AT-Field
+      # IPv4 even when Docker starts before tailscaled assigns the address.
+      net.ipv4.ip_nonlocal_bind = 1
+    owner: root
+    group: root
+    mode: "0644"
+  register: at_field_sysctl
+
+- name: Apply the AT-Field bind sysctl now
+  command: sysctl -p /etc/sysctl.d/60-at-field-nonlocal-bind.conf
+  when: at_field_sysctl.changed
+
 - name: Enable and start Docker
   systemd:
     name: docker
