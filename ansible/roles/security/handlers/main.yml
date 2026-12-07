@@ -1,5 +1,5 @@
 ---
 - name: Restart fail2ban
-  systemd:
+  ansible.builtin.systemd_service:
     name: fail2ban
     state: restarted

@@ -1,51 +1,136 @@
 ---
 - name: Download Tailscale install script
-  get_url:
+  ansible.builtin.get_url:
     url: https://tailscale.com/install.sh
-    dest: /tmp/tailscale-install.sh
+    dest: /root/tailscale-install.sh
     mode: "0755"
 
 - name: Run Tailscale install script
-  command: /tmp/tailscale-install.sh
+  ansible.builtin.command: /root/tailscale-install.sh
   args:
     creates: /usr/bin/tailscale
 
 - name: Enable and start tailscaled
-  systemd:
+  ansible.builtin.systemd_service:
     name: tailscaled
     enabled: true
     state: started
 
 # --- AT-Field authentication ---
-# If tailscale_auth_key is defined in vars.yml or vault, use it for unattended auth.
-# Otherwise, pause here: SSH will be restricted to the AT-Field after this playbook
-# completes, so Tailscale must be authenticated before continuing.
+# Only when the node is not logged in. `tailscale up` resets every flag it is
+# not given, so it must never run against an already-configured node; prefs
+# are applied afterwards with `tailscale set`.
+
+- name: Read Tailscale backend state
+  ansible.builtin.command: tailscale status --json
+  register: tailscale_status_json
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Decide whether the node needs authentication
+  ansible.builtin.set_fact:
+    tailscale_needs_auth: >-
+      {{ tailscale_status_json.rc != 0
+         or (tailscale_status_json.stdout | from_json).BackendState != 'Running' }}
 
 - name: Authenticate with Tailscale auth key (unattended)
-  command: tailscale up --authkey={{ tailscale_auth_key }} --accept-routes
-  when: tailscale_auth_key is defined and tailscale_auth_key | length > 0
+  ansible.builtin.command: >-
+    tailscale up --authkey={{ tailscale_auth_key }}
+    --accept-routes={{ tailscale_accept_routes | bool | lower }}
+    --accept-dns={{ tailscale_accept_dns | bool | lower }}
+  when:
+    - tailscale_needs_auth | bool
+    - tailscale_auth_key is defined and tailscale_auth_key | length > 0
+  changed_when: true
   no_log: true
 
 - name: Pause for manual Tailscale authentication
-  pause:
+  ansible.builtin.pause:
     prompt: |
 
       Tailscale (AT-Field) is installed but not authenticated.
       On nerv, run:
 
-          sudo tailscale up
+          sudo tailscale up --accept-dns={{ tailscale_accept_dns | bool | lower }}
 
       Follow the URL to authenticate, then press Enter here to continue.
-      The firewall and SSH roles will restrict access to the AT-Field after this point.
-  when: tailscale_auth_key is not defined or tailscale_auth_key | length == 0
+      The firewall role will restrict SSH to the AT-Field after this point.
+  when:
+    - tailscale_needs_auth | bool
+    - tailscale_auth_key is not defined or tailscale_auth_key | length == 0
 
-- name: Wait for tailscale0 interface to be available
-  wait_for:
+- name: Wait for the tailscale0 interface
+  ansible.builtin.wait_for:
+    path: /sys/class/net/tailscale0
     timeout: 30
-  changed_when: false
 
 - name: Verify Tailscale is connected
-  command: tailscale status
+  ansible.builtin.command: tailscale status
   register: tailscale_status
   changed_when: false
+  check_mode: false
   failed_when: "'Logged out' in tailscale_status.stdout"
+
+- name: Read the AT-Field IPv4
+  ansible.builtin.command: tailscale ip -4
+  register: tailscale_ipv4_cmd
+  changed_when: false
+  check_mode: false
+  tags: [always]  # firewall and ssh need it even with --tags
+
+- name: Record the AT-Field IPv4 for later roles
+  ansible.builtin.set_fact:
+    tailscale_ipv4: "{{ tailscale_ipv4_cmd.stdout | trim }}"
+  tags: [always]
+
+# --- Exit node "nerv" (home IP) ---
+# Forwarding is also needed by Docker. accept_ra=2 keeps eno1 taking router
+# advertisements while forwarding is on. Content matches the live file.
+
+- name: Persist forwarding sysctls for the exit node
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-tailscale.conf
+    content: |
+      # Managed by hand (T-0087 exit node "nerv"). Tailscale exit node + Docker need forwarding.
+      net.ipv4.ip_forward = 1
+      net.ipv6.conf.all.forwarding = 1
+      # Keep accepting router advertisements on {{ lan_interface }} while forwarding (current value; pins it).
+      net.ipv6.conf.{{ lan_interface }}.accept_ra = 2
+    owner: root
+    group: root
+    mode: "0644"
+  when: tailscale_advertise_exit_node | bool
+  notify: Apply exit node sysctls
+
+# Forwarding must be on before the node advertises itself.
+- name: Flush handlers (exit node sysctls)
+  ansible.builtin.meta: flush_handlers
+
+# --- Node prefs (`tailscale set`) ---
+# Read-only check first, so --check reports drift without touching the node.
+# Advertising the exit node still needs approval in the admin console
+# (Machines > nerv > Edit route settings > Use as exit node).
+
+- name: Read Tailscale prefs
+  ansible.builtin.command: tailscale debug prefs
+  register: tailscale_prefs_cmd
+  changed_when: false
+  check_mode: false
+
+- name: Compare prefs with the wanted state
+  ansible.builtin.set_fact:
+    tailscale_prefs_drift: >-
+      {{ ((tailscale_prefs_cmd.stdout | from_json).CorpDNS | bool) != (tailscale_accept_dns | bool)
+         or ((tailscale_prefs_cmd.stdout | from_json).RouteAll | bool) != (tailscale_accept_routes | bool)
+         or ('0.0.0.0/0' in ((tailscale_prefs_cmd.stdout | from_json).AdvertiseRoutes | default([], true)))
+            != (tailscale_advertise_exit_node | bool) }}
+
+- name: Apply Tailscale prefs
+  ansible.builtin.command: >-
+    tailscale set
+    --advertise-exit-node={{ tailscale_advertise_exit_node | bool | lower }}
+    --accept-dns={{ tailscale_accept_dns | bool | lower }}
+    --accept-routes={{ tailscale_accept_routes | bool | lower }}
+  when: tailscale_prefs_drift | bool
+  changed_when: true

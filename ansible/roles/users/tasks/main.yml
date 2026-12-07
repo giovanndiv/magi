@@ -1,6 +1,6 @@
 ---
 - name: Create gendo (admin)
-  user:
+  ansible.builtin.user:
     name: gendo
     comment: Gendo Ikari
     groups: sudo
@@ -8,12 +8,14 @@
     shell: /bin/bash
     create_home: true
     password: "{{ vault_gendo_password | password_hash('sha512') }}"
+    update_password: on_create
 
 - name: Create shinji (standard user)
-  user:
+  ansible.builtin.user:
     name: shinji
     comment: Shinji Ikari
     groups: []
     shell: /bin/bash
     create_home: true
     password: "{{ vault_shinji_password | password_hash('sha512') }}"
+    update_password: on_create

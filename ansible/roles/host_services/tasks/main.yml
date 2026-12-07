@@ -1,0 +1,110 @@
+---
+# gendo's host-level services outside Docker (CLAUDE.md "Host Services"):
+#   - claude-rc: Claude Code Remote Control in tmux, supervised by a systemd
+#     user unit, started at boot through linger
+#   - gendo's crontab (exact live jobs from group_vars gendo_cron_jobs)
+
+- name: Look up gendo
+  ansible.builtin.getent:
+    database: passwd
+    key: gendo
+
+- name: Enable linger for gendo (user units start at boot)
+  ansible.builtin.command: loginctl enable-linger gendo
+  args:
+    creates: /var/lib/systemd/linger/gendo
+
+- name: Create gendo's bin, backups and systemd user directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: gendo
+    group: gendo
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /home/gendo/bin, mode: "0775" }
+    - { path: /home/gendo/backups, mode: "0700" }
+    - { path: /home/gendo/.config, mode: "0700" }
+    - { path: /home/gendo/.config/systemd, mode: "0775" }
+    - { path: /home/gendo/.config/systemd/user, mode: "0775" }
+
+# --- claude-rc ---------------------------------------------------------------
+# The claude binary (~/.local/bin/claude) is installed and logged in by hand.
+
+- name: Install claude-rc wrapper script
+  ansible.builtin.copy:
+    src: claude-rc.sh
+    dest: /home/gendo/bin/claude-rc.sh
+    owner: gendo
+    group: gendo
+    mode: "0755"
+  when: claude_rc_enabled | bool
+
+- name: Install claude-rc user unit
+  ansible.builtin.copy:
+    src: claude-rc.service
+    dest: /home/gendo/.config/systemd/user/claude-rc.service
+    owner: gendo
+    group: gendo
+    mode: "0664"
+  when: claude_rc_enabled | bool
+  register: host_services_claude_rc_unit
+
+# enable-linger starts the user manager asynchronously on a fresh host.
+- name: Wait for gendo's user manager
+  ansible.builtin.wait_for:
+    path: "/run/user/{{ ansible_facts.getent_passwd.gendo[1] }}/systemd/private"
+    timeout: 30
+  when: claude_rc_enabled | bool and not ansible_check_mode
+
+- name: Enable and start claude-rc (user unit)
+  ansible.builtin.systemd_service:
+    name: claude-rc.service
+    scope: user
+    enabled: true
+    state: started
+    daemon_reload: "{{ host_services_claude_rc_unit is changed }}"
+  become: true
+  become_user: gendo
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ ansible_facts.getent_passwd.gendo[1] }}"
+  when: claude_rc_enabled | bool
+
+# --- gendo crontab -----------------------------------------------------------
+# The cron module tags each job with a "#Ansible: <name>" line. Live jobs were
+# added by hand without those tags, so a first run against the existing host
+# would add duplicates. This check fails instead; adopt by removing the
+# untagged lines (`crontab -e` as gendo, after `crontab -l > backup`) first.
+
+- name: Read gendo's crontab
+  ansible.builtin.command: crontab -l -u gendo
+  register: host_services_crontab
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Refuse to duplicate hand-added cron jobs
+  ansible.builtin.assert:
+    that:
+      - >-
+        item.job not in host_services_crontab.stdout
+        or ('#Ansible: ' ~ item.name) in host_services_crontab.stdout_lines
+    fail_msg: >-
+      gendo's crontab already has the "{{ item.name }}" job without its
+      "#Ansible: {{ item.name }}" tag. Remove the hand-added line first (see the
+      comment in roles/host_services/tasks/main.yml) or the job would run twice.
+    quiet: true
+  loop: "{{ gendo_cron_jobs }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Install gendo cron jobs
+  ansible.builtin.cron:
+    name: "{{ item.name }}"
+    user: gendo
+    minute: "{{ item.minute }}"
+    hour: "{{ item.hour }}"
+    job: "{{ item.job }}"
+  loop: "{{ gendo_cron_jobs }}"
+  loop_control:
+    label: "{{ item.name }}"

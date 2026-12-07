@@ -1,33 +1,85 @@
 ---
-# UFW configuration.
-# SSH is allowed only on the AT-Field (tailscale0) interface.
+# UFW configuration, matching live nerv:
+#   - default deny incoming and routed, allow outgoing
+#   - SSH (22) only on the AT-Field (tailscale0), any protocol as live
+#   - Tailscale WireGuard 41641/udp on any interface
+#   - route rule tailscale0 -> LAN interface for the "nerv" exit node
+#   - DOCKER-USER drop rule in /etc/ufw/after.rules so Traefik's AT-Field
+#     publish is only reachable through tailscale0
+#     (docs/playbooks/AT_FIELD_WEB_ACCESS.md)
+# Samba 139/445 rules live in the samba role.
 # Existing connections are not affected by UFW changes, so the current
 # Ansible session will not be dropped mid-play.
 
-- name: Set UFW default policy (deny incoming, allow outgoing)
-  ufw:
+- name: Set UFW default policies
+  community.general.ufw:
     direction: "{{ item.direction }}"
     policy: "{{ item.policy }}"
   loop:
     - { direction: incoming, policy: deny }
     - { direction: outgoing, policy: allow }
+    - { direction: routed, policy: deny }
 
 - name: Allow SSH on AT-Field (tailscale0) only
-  ufw:
+  community.general.ufw:
     rule: allow
     port: "22"
-    proto: tcp
     interface: tailscale0
     direction: in
     comment: SSH via AT-Field only
 
 - name: Allow Tailscale WireGuard UDP port
-  ufw:
+  community.general.ufw:
     rule: allow
     port: "41641"
     proto: udp
     comment: Tailscale AT-Field WireGuard
 
+- name: Route AT-Field exit node traffic out the LAN interface
+  community.general.ufw:
+    rule: allow
+    route: true
+    interface_in: tailscale0
+    interface_out: "{{ lan_interface }}"
+    comment: AT-Field exit node nerv
+  when: tailscale_advertise_exit_node | bool
+
+- name: Assert AT-Field ingress addresses are set
+  ansible.builtin.assert:
+    that:
+      - traefik_nerv_ip is match('^\\d{1,3}(\\.\\d{1,3}){3}$')
+      - (at_field_bind_ipv4 | default(tailscale_ipv4 | default(''))) is match('^\\d{1,3}(\\.\\d{1,3}){3}$')
+    fail_msg: >-
+      Set traefik_nerv_ip (TRAEFIK_NERV_IP from .env) in the untracked hosts
+      inventory or the vault, or set at_field_ingress_enabled: false.
+    quiet: true
+  when: at_field_ingress_enabled | bool
+
+# Marker text and block match the live file, so a re-run is a no-op.
+- name: Drop non-AT-Field connections to Traefik (DOCKER-USER)
+  ansible.builtin.blockinfile:
+    path: /etc/ufw/after.rules
+    marker: "# {mark}"
+    marker_begin: "BEGIN MAGI AT-FIELD INGRESS (PR #66)"
+    marker_end: "END MAGI AT-FIELD INGRESS"
+    insertafter: EOF
+    block: |
+      # Drop connections DNATed from the AT-Field IPv4 to Traefik unless they arrived on tailscale0.
+      *filter
+      :DOCKER-USER - [0:0]
+      {{ firewall_docker_user_rule }}
+      COMMIT
+    owner: root
+    group: root
+    mode: "0640"
+  vars:
+    firewall_docker_user_rule: >-
+      -A DOCKER-USER -d {{ traefik_nerv_ip }}/32 -p tcp -m multiport --dports 80,443
+      -m conntrack --ctorigdst {{ at_field_bind_ipv4 | default(tailscale_ipv4) }}/32
+      ! -i tailscale0 -j DROP
+  when: at_field_ingress_enabled | bool
+  notify: Reload ufw
+
 - name: Enable UFW
-  ufw:
+  community.general.ufw:
     state: enabled

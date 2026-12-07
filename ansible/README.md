@@ -16,12 +16,14 @@ ansible/
 └── roles/
     ├── system/      # Timezone, apt upgrade, essential packages
     ├── users/       # Create shinji and gendo
-    ├── tailscale/   # AT-Field (Tailscale) installation and auth
-    ├── firewall/    # UFW rules (SSH only via AT-Field)
-    ├── ssh/         # SSH hardening, ListenAddress on tailscale0
-    ├── docker/      # Docker Engine + Compose plugin, add gendo to docker group
-    ├── storage/     # mergerfs pool (/mnt/disk1 + /mnt/disk2 → /mnt/data)
-    └── security/    # fail2ban, unattended-upgrades
+    ├── tailscale/   # AT-Field install/auth, exit node "nerv" (sysctl + tailscale set)
+    ├── firewall/    # UFW: SSH via AT-Field, exit-node route, DOCKER-USER ingress drop
+    ├── ssh/         # Optional sshd hardening drop-in (off by default, see below)
+    ├── docker/      # Docker Engine + Compose plugin, gendo in docker group, ip_nonlocal_bind
+    ├── storage/     # mergerfs pool (pfrd), chattr +i mountpoints, docker after pool
+    ├── samba/       # [geofront] share, Samba ports on tailscale0 only
+    ├── security/    # unattended-upgrades, optional fail2ban
+    └── host_services/ # gendo: claude-rc user unit + linger, crontab
 ```
 
 ## Prerequisites
@@ -52,17 +54,39 @@ ansible-vault encrypt group_vars/all/vault.yml
 
 **3. Review storage variables:**
 
-Open `group_vars/all/vars.yml` and confirm `disk1_device` and `disk2_device`
-match the actual block devices on nerv. Verify with:
+Open `group_vars/all/vars.yml` and check `data_disks`. Disks are referenced by
+filesystem UUID in fstab; block device names (`sdX`) are not stable on nerv and
+must never be used. Verify with:
 
 ```bash
 # On the target host:
-lsblk
+lsblk -o NAME,SIZE,MODEL,SERIAL,UUID
+ls -l /dev/disk/by-id/ | grep -v part
 ```
 
-If the drives need to be formatted (fresh disks), set `format_drives: true` in
-`vars.yml`. **This is destructive — it erases all data on both devices.**
-Reset it to `false` after the first run.
+disk2 is `enabled: false` while its warranty replacement is pending, so the
+pool runs on disk1 only. When the new drive is in: SMART long test, format,
+then set its `uuid` and `enabled: true` and re-run with `--tags storage`. The
+pool line then becomes `/mnt/disk1:/mnt/disk2` with a
+`x-systemd.requires-mounts-for` per branch. The playbook never deletes an
+existing fstab line, so remove the old single-disk entry by hand if needed.
+
+If the drives need to be formatted (fresh disks), set each disk's `by_id`
+(`/dev/disk/by-id/...-part1`) and `format_drives: true`. **This is
+destructive — it erases every enabled disk.** Reset it to `false`, record the
+new UUIDs (`sudo blkid`) in `data_disks`, and re-run.
+
+The storage role enforces the CLAUDE.md storage rules: `category.create` must
+be `pfrd` or `mfs`, the mergerfs line uses
+`x-systemd.wanted-by=local-fs.target` and never `nofail`, empty mountpoints are
+`chattr +i`, the pool is started with `systemctl start mnt-data.mount` (never
+`mount`), Docker is ordered after it by
+`/etc/systemd/system/docker.service.d/10-wait-for-data.conf`, and the role
+checks `findmnt --verify` plus the live create policy. It does not reboot.
+
+**Set `traefik_nerv_ip`** in `hosts` (the value of `TRAEFIK_NERV_IP` in
+`.env`). The firewall role needs it for the DOCKER-USER rule; it is not in
+tracked vars because gitleaks rejects RFC1918 literals.
 
 **4. Run the playbook:**
 
@@ -81,8 +105,8 @@ Follow the authentication URL, then return to the playbook and press Enter.
 
 ## Important: access changes after provisioning
 
-The `firewall` and `ssh` roles restrict SSH to the AT-Field (Tailscale)
-interface (`tailscale0`). After the playbook completes:
+The `firewall` role restricts SSH to the AT-Field (Tailscale) interface
+(`tailscale0`). After the playbook completes:
 
 - SSH from the LAN IP will be **refused**
 - Update `hosts` to use the Tailscale IP (`tailscale ip -4` on nerv)
@@ -90,7 +114,21 @@ interface (`tailscale0`). After the playbook completes:
 
 ## Re-running the playbook
 
-The playbook is idempotent. It can be re-run safely to apply config changes.
+The playbook is idempotent. Defaults mirror live nerv (last verified
+2026-12-07), so a run against the current host should change little. Always
+start with a dry run:
+
+```bash
+ansible-playbook site.yml --ask-vault-pass --check --diff
+```
+
+Known first-run differences against the existing host (cosmetic or one-off):
+
+- ufw rules gain comments (live rules were added without them).
+- The `host_services` role refuses to run while gendo's crontab still has the
+  three hand-added jobs without `#Ansible:` tags. Back up with
+  `crontab -l > ~/backups/crontab-gendo-$(date +%F).txt`, delete those three
+  lines with `crontab -e`, then run `--tags host_services`.
 To run only specific roles, use tags or `--start-at-task`.
 
 To run a single role:
@@ -112,12 +150,33 @@ tailscale_auth_key: "tskey-auth-..."
 
 Generate one at https://login.tailscale.com/admin/settings/keys.
 
-## Enabling password-less SSH
+## Exit node "nerv"
 
-The SSH config deploys with `PasswordAuthentication yes` by default.
-To harden further, once SSH keys are on all your devices:
+With `tailscale_advertise_exit_node: true` (live default) the playbook writes
+`/etc/sysctl.d/99-tailscale.conf` (IPv4/IPv6 forwarding, `accept_ra = 2` on
+`lan_interface`), adds `ufw route allow in on tailscale0 out on eno1` and runs
+`tailscale set --advertise-exit-node --accept-dns=false --accept-routes=false`
+only when `tailscale debug prefs` differs. Approving the exit node is manual:
+admin console → Machines → nerv → Edit route settings → Use as exit node.
+After changing host DNS (`tailscale_accept_dns`), restart containers so
+Docker's embedded DNS picks up the new upstream.
 
-1. Add your public key to `~/.ssh/authorized_keys` for both users on nerv
-2. In `roles/ssh/templates/sshd_config.j2`, uncomment `PasswordAuthentication no`
-   and comment out `PasswordAuthentication yes`
-3. Re-run the playbook
+## SSH hardening (key-only)
+
+Live nerv has no sshd drop-in, so `ssh_hardening_enabled: false` and
+`ssh_password_authentication: true` are the defaults and the `ssh` role
+changes nothing. Port 22 is still only reachable on `tailscale0` (ufw).
+
+To switch to key-only logins:
+
+1. Put your public keys in `~/.ssh/authorized_keys` for every user in
+   `ssh_allowed_users`, and test a key login over the AT-Field.
+2. Set `ssh_hardening_enabled: true` and `ssh_password_authentication: false`
+   (the role refuses if gendo has no `authorized_keys`).
+3. Run `ansible-playbook site.yml --ask-vault-pass --tags ssh --check --diff`,
+   then without `--check`, keeping your current session open until a new
+   key login works.
+
+The drop-in also sets `ListenAddress` to the AT-Field IPv4
+(`ssh_listen_at_field_only`), `AllowUsers`, and disables X11, agent and TCP
+forwarding. Disable TCP forwarding only if nothing relies on SSH tunnels.

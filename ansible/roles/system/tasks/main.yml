@@ -4,13 +4,13 @@
     name: "{{ timezone }}"
 
 - name: Update apt cache and upgrade packages
-  apt:
+  ansible.builtin.apt:
     update_cache: true
     upgrade: dist
     cache_valid_time: 3600
 
 - name: Install essential packages
-  apt:
+  ansible.builtin.apt:
     name:
       - curl
       - sudo
@@ -18,9 +18,11 @@
       - htop
       - ufw
       - ca-certificates
-      - fail2ban
       - unattended-upgrades
       - apt-listchanges
       - gnupg
       - lsb-release
+      - jq       # gendo cron: PT metrics
+      - tmux     # claude-rc user service
+      - attr     # getfattr: mergerfs policy check
     state: present
