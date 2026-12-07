@@ -51,6 +51,7 @@
 - name: Apply the AT-Field bind sysctl now
   command: sysctl -p /etc/sysctl.d/60-at-field-nonlocal-bind.conf
   when: at_field_sysctl.changed
+  changed_when: true
 
 - name: Enable and start Docker
   systemd:

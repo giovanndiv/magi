@@ -143,6 +143,8 @@ Expected downtime: about 5–10 minutes for all web UIs and LAN DNS through AdGu
         docker network ls -q | xargs docker network inspect \
           --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}'   # no overlap with NERV_SUBNET
         ip -4 route                                        # no overlap with LAN / AT-Field routes
+        python3 -c 'import ipaddress as i; s,r,t=i.ip_network("<NERV_SUBNET>"),i.ip_network("<NERV_DYNAMIC_RANGE>"),i.ip_address("<TRAEFIK_NERV_IP>"); print("OK" if t in s and t not in r and r.subnet_of(s) else "BAD")'
+        grep -nE "ipv4_address|subnet" docker-compose.yml */docker-compose.yml   # only nerv's ipam and Traefik; adguardhome uses its own 10.0.0.0/24
         sysctl net.ipv4.ip_nonlocal_bind                   # 1
         docker pull ghcr.io/traefik/traefik:3.6.25          # digest must equal the running traefik image (sha256:3126…)
         cd ~/magi && docker compose config --services | sort > /tmp/svc; \
@@ -211,7 +213,7 @@ Expected downtime: about 5–10 minutes for all web UIs and LAN DNS through AdGu
   - Run `docker compose down && docker compose up -d $(…same exclusions…)`.
   - Check that the network is back to the literal subnet and gateway in the values file.
   - Restore the AdGuard rewrite to `<LAN IP>`.
-  - Remove the ufw block and sysctl only if they cause a problem. Neither affects the old `0.0.0.0` binding.
+  - Remove the ufw block and sysctl only if they cause a problem. Neither affects the old `0.0.0.0` binding. If the AT-Field binding is abandoned for good, remove both (rollback commands in their sections): the sysctl is host-wide and has no other purpose.
   - Then do W10.
 - **Config restore**, only if an app's settings were damaged: stop the app, restore its whole directory from `$B/configs.tgz`, then start it.
 
