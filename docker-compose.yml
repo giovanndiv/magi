@@ -1,9 +1,18 @@
+# Log rotation (D-4): Docker's json-file driver does not rotate by default.
+# YAML anchors do not cross compose files, so each file defines its own copy.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   traefik:
     # Pinned: the AT-Field allowlist and apex behaviour were verified on 3.6.25.
     image: ghcr.io/traefik/traefik:3.6.25
     container_name: traefik
     restart: always
+    logging: *default-logging
     environment:
       - CLOUDFLARE_EMAIL=${CLOUDFLARE_EMAIL}
       - CLOUDFLARE_DNS_API_TOKEN=${CLOUDFLARE_DNS_API_TOKEN}
@@ -80,6 +89,7 @@ services:
       - ${CONFIG_ROOT:-.}/sonarr:/config
       - ${DATA_ROOT}:/data
     restart: always
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8989/ping"]
       interval: 1m
@@ -115,6 +125,7 @@ services:
       - ${CONFIG_ROOT:-.}/radarr:/config
       - ${DATA_ROOT}:/data
     restart: always
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7878/ping"]
       interval: 1m
@@ -150,6 +161,7 @@ services:
       - ${CONFIG_ROOT:-.}/sonarr-anime:/config
       - ${DATA_ROOT}:/data
     restart: always
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8990/ping"]
       interval: 1m
@@ -185,6 +197,7 @@ services:
       - ${CONFIG_ROOT:-.}/radarr-anime:/config
       - ${DATA_ROOT}:/data
     restart: always
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7979/ping"]
       interval: 1m
@@ -218,6 +231,7 @@ services:
       - ${CONFIG_ROOT:-.}/lidarr:/config
       - ${DATA_ROOT}:/data
     restart: always
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://127.0.0.1:8686/ping"]
       interval: 1m
@@ -251,6 +265,7 @@ services:
       - ${CONFIG_ROOT:-.}/bazarr/config:/config
       - ${DATA_ROOT}:/data
     restart: always
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:6767/ping"]
       interval: 1m
@@ -283,6 +298,7 @@ services:
     volumes:
       - ${CONFIG_ROOT:-.}/seerr:/app/config
     restart: always
+    logging: *default-logging
     healthcheck:
       test: wget --no-verbose --tries=1 --spider http://localhost:5055/api/v1/status || exit 1
       start_period: 20s
@@ -317,6 +333,7 @@ services:
     volumes:
       - ${CONFIG_ROOT:-.}/prowlarr:/config
     restart: always
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9696/ping"]
       interval: 1m
@@ -345,6 +362,7 @@ services:
     volumes:
       - ${CONFIG_ROOT:-.}/suggestarr:/app/config/config_files
     restart: always
+    logging: *default-logging
     labels:
       - traefik.enable=true
       - traefik.http.routers.suggestarr.middlewares=at-field-admin@docker
@@ -367,6 +385,7 @@ services:
     image: ghcr.io/thephaseless/byparr:3.1.1
     container_name: flaresolverr
     restart: always
+    logging: *default-logging
     environment:
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - LOG_HTML=${LOG_HTML:-false}
@@ -378,6 +397,7 @@ services:
     container_name: autobrr
     image: ghcr.io/autobrr/autobrr:v1.92.0
     restart: always
+    logging: *default-logging
     environment:
       - TZ=${TIMEZONE}
     user: ${USER_ID}:${GROUP_ID}
@@ -419,6 +439,7 @@ services:
       - ${CONFIG_ROOT:-.}/qbittorrent:/config
       - ${DOWNLOAD_ROOT}:/data/torrents
     restart: always
+    logging: *default-logging
     healthcheck:
       # The second request checks internet egress through the VPN namespace.
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080 && wget -q -O /dev/null https://google.com"]
@@ -451,7 +472,9 @@ services:
       - homepage.widget.username=${QBITTORRENT_USERNAME}
       - homepage.widget.password=${QBITTORRENT_PASSWORD}
   vpn:
-    image: qmcgaw/gluetun:v3
+    # Pinned. v3.41.3 == the :v3 build running on 2026-12-07 (index digest
+    # sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027).
+    image: qmcgaw/gluetun:v3.41.3
     container_name: vpn
     cap_add:
       - NET_ADMIN
@@ -469,12 +492,20 @@ services:
     volumes:
       - ${CONFIG_ROOT:-.}/gluetun:/gluetun
     restart: always
+    logging: *default-logging
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8000/v1/vpn/status"]
+      # Gluetun's built-in check: queries its internal health server
+      # (127.0.0.1:9999), which reports the real tunnel state (TCP+TLS dial and
+      # periodic ICMP/DNS checks through the VPN). Not the control server
+      # :8000, which only reports the loop state and is moving behind auth.
+      # Gluetun self-heals the tunnel internally (HEALTH_RESTART_VPN=on), so
+      # retries stay high to keep autoheal from restarting vpn alone on a blip.
+      test: ["CMD", "/gluetun-entrypoint", "healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 10
-      start_period: 15s
+      start_period: 30s
+      start_interval: 5s
   #
   # nerv-vpn: an AT-Field exit node that egresses via AirVPN. tailscaled runs in
   # userspace (netstack) mode inside the vpn (Gluetun) network namespace, so
@@ -532,6 +563,7 @@ services:
     volumes:
       - ${CONFIG_ROOT:-.}/tailscale-vpn/state:/var/lib/tailscale
     restart: always
+    logging: *default-logging
     healthcheck:
       # 1) /healthz: 200 once the node has an AT-Field IP (503 before login).
       # 2) Gluetun's health server (127.0.0.1:9999, loopback-only, no auth by
@@ -566,6 +598,7 @@ services:
       - PROWLARR_API_KEY=${PROWLARR_API_KEY}
     command: daemon
     restart: always
+    logging: *default-logging
     profiles:
       - cross-seed
   unpackerr:
@@ -609,10 +642,12 @@ services:
       - TZ=${TIMEZONE}
       - CRON_SCHEDULE=@daily
     restart: unless-stopped
+    logging: *default-logging
   profilarr:
     image: santiagosayshey/profilarr:v1.1.5
     container_name: profilarr
     restart: always
+    logging: *default-logging
     environment:
       - PUID=${USER_ID}
       - PGID=${GROUP_ID}
@@ -643,6 +678,7 @@ services:
     image: ghcr.io/cleanuparr/cleanuparr:latest
     container_name: cleanuparr
     restart: always
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:11011/health"]
       interval: 1m
@@ -684,6 +720,7 @@ services:
       - ${CONFIG_ROOT:-.}/sabnzbd:/config
       - ${DATA_ROOT}:/data
     restart: always
+    logging: *default-logging
     labels:
       - traefik.enable=true
       - traefik.http.routers.sabnzbd.middlewares=at-field-admin@docker
@@ -714,6 +751,7 @@ services:
       - ${CONFIG_ROOT:-.}/jellyfin:/config
       - ${DATA_ROOT}:/data
     restart: always
+    logging: *default-logging
     healthcheck:
       # The Jellyfin image (Ubuntu) has curl but no wget. The long start_period
       # keeps autoheal from killing Jellyfin during long database migrations.
@@ -750,6 +788,7 @@ services:
       - ${CONFIG_ROOT:-.}/calibre-web:/config
       - ${DATA_ROOT}/books:/books
     restart: unless-stopped
+    logging: *default-logging
     labels:
       - traefik.enable=true
       - traefik.http.routers.calibre.middlewares=at-field-admin@docker
@@ -787,6 +826,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ${DATA_ROOT}:/data
     restart: always
+    logging: *default-logging
     command:
       [sh, -c, "cp -n /app/config/tpl/*.yaml /app/config && node server.js"]
     labels:
@@ -800,6 +840,7 @@ services:
     image: ghcr.io/nicholas-fedor/watchtower:1.24.3
     container_name: watchtower
     restart: always
+    logging: *default-logging
     environment:
       - WATCHTOWER_CLEANUP=true
       - WATCHTOWER_INCLUDE_STOPPED=true
@@ -813,6 +854,7 @@ services:
     image: willfarrell/autoheal:latest@sha256:1d52ebe5f2e4f912ab872030adc1c8b4bf75305468795f574a56b409494a8594
     container_name: autoheal
     restart: always
+    logging: *default-logging
     environment:
       - AUTOHEAL_CONTAINER_LABEL=all
     volumes:
@@ -821,6 +863,7 @@ services:
     image: amir20/dozzle:v11.6.1
     container_name: dozzle
     restart: always
+    logging: *default-logging
     # Dozzle is a single static binary (no shell/wget), so the documented
     # native subcommand is used instead of a wget healthcheck.
     healthcheck:

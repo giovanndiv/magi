@@ -1,8 +1,17 @@
+# Log rotation (D-4): Docker's json-file driver does not rotate by default.
+# YAML anchors do not cross compose files, so each file defines its own copy.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   tandoor:
     image: ghcr.io/tandoorrecipes/recipes:latest
     container_name: tandoor
     restart: always
+    logging: *default-logging
     env_file:
       - ${CONFIG_ROOT:-.}/tandoor/.env
     volumes:
@@ -34,6 +43,7 @@ services:
     image: ghcr.io/adrienpoupa/rclone-backup:latest
     container_name: tandoor-backup
     restart: always
+    logging: *default-logging
     env_file:
       - ${CONFIG_ROOT:-.}/tandoor/backup.env
     environment:

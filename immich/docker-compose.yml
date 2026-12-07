@@ -1,3 +1,11 @@
+# Log rotation (D-4): Docker's json-file driver does not rotate by default.
+# YAML anchors do not cross compose files, so each file defines its own copy.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   immich-server:
     container_name: immich_server
@@ -16,6 +24,7 @@ services:
       - immich-redis
       - immich-database
     restart: always
+    logging: *default-logging
     labels:
       - traefik.enable=true
       - traefik.http.routers.immich.middlewares=at-field-admin@docker
@@ -42,6 +51,7 @@ services:
     volumes:
       - immich-model-cache:/cache
     restart: always
+    logging: *default-logging
     profiles:
       - immich
 
@@ -49,6 +59,7 @@ services:
     container_name: immich_redis
     image: public.ecr.aws/docker/library/redis:6.2
     restart: always
+    logging: *default-logging
     healthcheck:
       test: redis-cli ping || exit 1
     profiles:
@@ -66,6 +77,7 @@ services:
       - ${CONFIG_ROOT:-.}/immich/postgresql:/var/lib/postgresql/data
     shm_size: 128mb
     restart: always
+    logging: *default-logging
     profiles:
       - immich
 
@@ -88,6 +100,7 @@ services:
       - immich-server
       - immich-database
     restart: always
+    logging: *default-logging
     profiles:
       - immich-backup
 

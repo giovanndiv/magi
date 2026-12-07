@@ -1,3 +1,11 @@
+# Log rotation (D-4): Docker's json-file driver does not rotate by default.
+# YAML anchors do not cross compose files, so each file defines its own copy.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   homeassistant:
     image: ghcr.io/home-assistant/home-assistant:stable
@@ -12,6 +20,7 @@ services:
       - /etc/localtime:/etc/localtime:ro
       - /run/dbus:/run/dbus:ro
     restart: always
+    logging: *default-logging
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://127.0.0.1:8123"]
       interval: 1m
@@ -78,6 +87,7 @@ services:
     image: ghcr.io/adrienpoupa/rclone-backup:latest
     container_name: homeassistant-backup
     restart: always
+    logging: *default-logging
     env_file:
       - ${CONFIG_ROOT:-.}/homeassistant/backup.env
     environment:

@@ -1,8 +1,17 @@
+# Log rotation (D-4): Docker's json-file driver does not rotate by default.
+# YAML anchors do not cross compose files, so each file defines its own copy.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   vaultwarden:
     image: ghcr.io/dani-garcia/vaultwarden:1.37.5
     container_name: vaultwarden
     restart: always
+    logging: *default-logging
     volumes:
       - ${CONFIG_ROOT:-.}/vaultwarden/vw-data:/data
     env_file:
@@ -36,6 +45,7 @@ services:
     image: ghcr.io/adrienpoupa/rclone-backup:latest@sha256:6dfb4ff6bc88c10e5a00d0bc5fe9e6069913c3309cc4e4690df468e198099f41
     container_name: vaultwarden-backup
     restart: always
+    logging: *default-logging
     env_file:
       - ${CONFIG_ROOT:-.}/vaultwarden/backup.env
     environment:

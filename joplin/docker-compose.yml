@@ -1,9 +1,18 @@
+# Log rotation (D-4): Docker's json-file driver does not rotate by default.
+# YAML anchors do not cross compose files, so each file defines its own copy.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   joplin:
     image: joplin/server:latest
     user: root # Not pretty, but non-root breaks volumes: https://github.com/laurent22/joplin/issues/9489
     container_name: joplin
     restart: always
+    logging: *default-logging
     env_file:
       - ${CONFIG_ROOT:-.}/joplin/.env
     environment:
@@ -44,6 +53,7 @@ services:
     image: ghcr.io/adrienpoupa/rclone-backup:latest
     container_name: joplin-backup
     restart: always
+    logging: *default-logging
     env_file:
       - ${CONFIG_ROOT:-.}/joplin/backup.env
     environment:

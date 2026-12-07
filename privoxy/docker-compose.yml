@@ -1,9 +1,18 @@
+# Log rotation (D-4): Docker's json-file driver does not rotate by default.
+# YAML anchors do not cross compose files, so each file defines its own copy.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   privoxy:
     image: vimagick/privoxy
     container_name: privoxy
     network_mode: "service:vpn"
     restart: always
+    logging: *default-logging
     labels:
       - com.centurylinklabs.watchtower.depends-on=vpn
     healthcheck:
