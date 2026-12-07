@@ -39,12 +39,11 @@ services:
     env_file:
       - ${CONFIG_ROOT:-.}/vaultwarden/backup.env
     environment:
-      - BACKUP_FOLDER_NAME_1=attachments
-      - BACKUP_FOLDER_PATH_1=/vw-data/attachments
-      - BACKUP_FOLDER_NAME_2=sends
-      - BACKUP_FOLDER_PATH_2=/vw-data/sends
-      - BACKUP_FOLDER_NAME_3=rsa-key
-      - BACKUP_FOLDER_PATH_3=/vw-data/rsa_key
+      # The image backs up directories only (a file path is silently skipped).
+      # Back up all of vw-data: rsa_key.pem, config.json, attachments/, sends/.
+      # On restore, take the DB from db.<date>.sqlite3, not the live copy in the tar.
+      - BACKUP_FOLDER_NAME_1=vw-data
+      - BACKUP_FOLDER_PATH_1=/vw-data
       - DB_TYPE=sqlite
       - SQLITE_DATABASE=/vw-data/db.sqlite3
     volumes:
