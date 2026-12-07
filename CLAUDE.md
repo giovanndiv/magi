@@ -289,7 +289,9 @@ Any arr or autobrr that can reach an indexer while qBittorrent is down can still
 - **nerv** (host tailscaled, `tailscale set --advertise-exit-node`): traffic exits via the home ISP (home IP). For streaming and "look like home".
 - **nerv-vpn** (container `nerv-vpn-ts`, compose profile `exit-node`): Tailscale in userspace mode inside the vpn (Gluetun) network namespace, tag `tag:nerv-vpn`. Exit traffic leaves via AirVPN under Gluetun's kill switch and fails closed if the tunnel is down. Its auth key lives in Vaultwarden (`services`, "tailscale nerv-vpn authkey"); state in `tailscale-vpn/` (gitignored).
 - The tailnet policy must grant **no inbound ports** to `tag:nerv-vpn`: in userspace mode its own tailnet IP proxies to 127.0.0.1 in the vpn namespace (Gluetun control :8000, qBittorrent :8080 with localhost bypass). Never use `--shields-up` on it (it also drops exit traffic).
-- Exit-node use is for owner devices only until ufw rules on `tailscale0` are scoped to the AT-Field IP.
+- Who may use exit nodes is set by the tailnet policy (today: owner devices only). Before granting exit use to `tag:limited`, scope the host ufw rules on `tailscale0` to the AT-Field IP: through the host **nerv** exit node, exit clients can reach nerv's own global IPv6.
+- Deploy/re-key nerv-vpn: write `TS_AUTHKEY=` from Vaultwarden into `tailscale-vpn/authkey.env` (mode 600), add `exit-node` to `COMPOSE_PROFILES`, `docker compose up -d tailscale-vpn`. After the first login, delete the key line and `docker compose up -d --force-recreate tailscale-vpn` so the key is no longer in the container config (state persists).
+- Leak test after any change: client on nerv-vpn shows the AirVPN IP and non-ISP DNS (ipleak.net); client on nerv shows the home IP.
 
 ### PT ratio building (autobrr)
 
