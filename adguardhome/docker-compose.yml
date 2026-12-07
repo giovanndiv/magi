@@ -15,7 +15,7 @@ services:
       - adguardhome-dhcp
 
   adguardhome:
-    image: adguard/adguardhome
+    image: adguard/adguardhome:v1.0.1
     container_name: adguardhome
     restart: always
     healthcheck:
@@ -63,7 +63,7 @@ services:
       - adguardhome
 
   traefik-certs-dumper:
-    image: ghcr.io/ldez/traefik-certs-dumper:latest
+    image: ghcr.io/ldez/traefik-certs-dumper:v2.11.4
     container_name: traefik-certs-dumper
     restart: always
     entrypoint: sh -c '

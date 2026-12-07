@@ -269,7 +269,7 @@ services:
       - homepage.widget.url=http://seerr:5055
       - homepage.widget.key=${SEERR_API_KEY}
   prowlarr:
-    image: lscr.io/linuxserver/prowlarr:latest
+    image: lscr.io/linuxserver/prowlarr:3.1.0.5799-ls171
     container_name: prowlarr
     environment:
       - PUID=${USER_ID}
@@ -323,7 +323,7 @@ services:
     # Alternative 1 (pr-1300 stable): alexfozor/flaresolverr:pr-1300
     # Alternative 2 (pr-1300 experimental): alexfozor/flaresolverr:pr-1300-experimental
     # Alternative 3 (original nodriver): 21hsmw/flaresolverr:nodriver
-    image: ghcr.io/thephaseless/byparr:latest
+    image: ghcr.io/thephaseless/byparr:3.1.1
     container_name: flaresolverr
     restart: always
     environment:
@@ -493,7 +493,7 @@ services:
       - CRON_SCHEDULE=@daily
     restart: unless-stopped
   profilarr:
-    image: santiagosayshey/profilarr:latest
+    image: santiagosayshey/profilarr:v1.1.5
     container_name: profilarr
     restart: always
     environment:
@@ -678,7 +678,7 @@ services:
       - traefik.http.routers.homepage.tls.certresolver=myresolver
       - traefik.http.services.homepage.loadbalancer.server.port=3000
   watchtower:
-    image: ghcr.io/nicholas-fedor/watchtower:latest
+    image: ghcr.io/nicholas-fedor/watchtower:1.24.3
     container_name: watchtower
     restart: always
     environment:
@@ -689,7 +689,9 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
   autoheal:
-    image: willfarrell/autoheal:latest
+    # No versioned tag matches the running build (the newest tag, 1.2.0, is from
+    # 2021), so this is pinned by digest.
+    image: willfarrell/autoheal:latest@sha256:1d52ebe5f2e4f912ab872030adc1c8b4bf75305468795f574a56b409494a8594
     container_name: autoheal
     restart: always
     environment:
@@ -697,7 +699,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
   dozzle:
-    image: amir20/dozzle:latest
+    image: amir20/dozzle:v11.6.1
     container_name: dozzle
     restart: always
     # Dozzle is a single static binary (no shell/wget), so the documented
