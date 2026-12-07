@@ -120,7 +120,7 @@ Never assume file contents — always ask and provide the command.
 - **Machine hostname**: `nerv` (prompt: `shinji@nerv:~$`)
 - **Stack name**: `magi`
 - **Domain**: `geo-front.net`
-- **Remote access**: Tailscale, referred to as the **AT-Field** in comments and docs (A record points to Tailscale IP `100.x.x.x`; AdGuard Home rewrites to LAN IP for local access)
+- **Remote access**: Tailscale, referred to as the **AT-Field** in comments and docs (service names resolve to the AT-Field IPv4 on and off home Wi-Fi)
 - **Users**: `shinji` (standard, runs services), `gendo` (admin/sudo)
 - **Storage**: 2×14TB drives pooled with `mergerfs` (`category.create=pfrd`), **no parity** by choice; mounted at `/mnt/data`. As of 2026-12-05 the pool runs on disk1 only. disk2 failed SMART and a warranty replacement is pending. See Storage below.
 - **Boot drive**: 128GB NVMe (OS + all service configs under `~/magi`). A 1TB replacement is planned.
@@ -181,6 +181,10 @@ Each subdirectory also has its own `README.md` with service-specific notes.
 ### Networking
 
 All containers share the `nerv` Docker network. Traefik routes all external traffic via subdomain routing — each service gets its own subdomain (e.g., `sonarr.geo-front.net`, `radarr.geo-front.net`). Homepage is served at `magi.geo-front.net`. A wildcard TLS certificate (`*.geo-front.net`) is issued via the Cloudflare DNS challenge so all subdomains share a single cert.
+
+**AT-Field web access (owner decision, 2026-12-06 ET).** Use the AT-Field even on home Wi-Fi; there is no LAN web access. Traefik publishes TCP 80/443 only on the host AT-Field IPv4 (`ATFIELD_BIND_IPV4`). The tailnet policy grants authorized devices access, a host `DOCKER-USER` rule drops AT-Field-addressed traffic that did not arrive on `tailscale0`, and both Traefik entrypoints allowlist the AT-Field range by TCP peer. Service DNS (public A record and the AdGuard `*.geo-front.net` rewrite) points to the AT-Field IPv4. The API/dashboard routes are retired. Traefik has a static address (`TRAEFIK_NERV_IP`) inside `NERV_SUBNET` and outside `NERV_DYNAMIC_RANGE`. Two tiers: all routers except Jellyfin also require `at-field-admin` (`ATFIELD_ADMIN_SOURCERANGE`, owner devices plus nerv's own AT-Field IP); `tag:limited` tailnet devices get Jellyfin only (tailnet grant `tcp:443` to nerv; Vaultwarden and Seerr are owner-only too). The cutover needs six `.env` values: `ATFIELD_BIND_IPV4`, `ATFIELD_SUBNET`, `ATFIELD_ADMIN_SOURCERANGE`, `NERV_SUBNET`, `NERV_DYNAMIC_RANGE`, `TRAEFIK_NERV_IP`. When an owner device is replaced or re-authenticated, update its /32 in `ATFIELD_ADMIN_SOURCERANGE` and force-recreate traefik. Samba, SSH and AdGuard DNS (port 53) are unaffected.
+
+Authorized owner browsers use the arr and qBittorrent UIs without individual logins. Vaultwarden and Jellyfin keep their application authentication. Docker clients must use Docker DNS names (`http://sonarr:8989`, `http://vpn:8080`) with API keys or qBittorrent credentials: a container calling a `*.geo-front.net` URL is blocked. Changing `nerv`'s IPAM needs a whole-project `docker compose down`/`up -d`; a targeted `up -d <svc>` refuses. See [AT-Field deployment and acceptance](docs/playbooks/AT_FIELD_WEB_ACCESS.md) for the runbook, tests and rollback.
 
 **qBittorrent is special**: it runs on the `vpn` container's network (`network_mode: "service:vpn"`), so it can only reach the internet through the AirVPN WireGuard VPN via Gluetun. The VPN container must be healthy before qBittorrent starts. Anything that talks to qBittorrent (Homepage widgets, the arrs, autobrr, cross-seed) uses `http://vpn:8080`, never `http://qbittorrent:8080`.
 
@@ -260,6 +264,7 @@ Rules that must hold:
   - `/etc/sudoers.d/91-claude-mount`: `systemctl start mnt-data.mount`.
   - Anything else needs the user's password.
 - **k3s: removed 2026-12-05** (T-0087 decision D-1). It had been idle for 171 days with only system pods (no workloads, volumes, Helm charts or ingresses), its admin kubeconfig was world-readable (mode 644, root-equivalent), and its API (:6443) and kubelet (:10250) listened on all interfaces. It was uninstalled with the official `k3s-uninstall.sh`. Docker, Traefik, ufw, Tailscale and the storage pool were verified unaffected. Docker Compose is the only deployment model. Leftover: `/etc/rancher/node` (root-only node password file, harmless; remove with sudo if desired).
+- **AT-Field ingress (PR #66 cutover)**: `/etc/sysctl.d/60-at-field-nonlocal-bind.conf` sets `net.ipv4.ip_nonlocal_bind=1` so Docker can publish Traefik on the AT-Field IPv4 even if Docker starts before `tailscaled` assigns it (a restart policy never retries a container that failed to start). The `DOCKER-USER` drop rule lives in a marked block at the end of `/etc/ufw/after.rules`. Both are documented, with rollback, in `docs/playbooks/AT_FIELD_WEB_ACCESS.md`.
 - **Journal access**: gendo is not in `adm` or `systemd-journal`, so `journalctl` as gendo shows nothing from system units. Use `sudo journalctl ...`, or `systemctl show <unit> -p ...Timestamp...` for ordering checks.
 - **Service secrets via Vaultwarden**: Vaultwarden org `magi`, collection `services`, is shared between the user's account (Owner) and the service account `magi-agent@geo-front.net` (member, "Edit items"). The `bw` CLI on nerv runs as that service account.
   - **Store** service credentials there: tracker API keys, passkeys and RSS keys as hidden custom fields on the login item. Claude can then read and rotate them without the user pasting anything.
@@ -402,7 +407,7 @@ Restart the container after creating the directory if it was already started.
 On first access, AdGuard Home presents a setup wizard:
 1. Complete the wizard (set admin credentials, choose listen interfaces)
 2. After setup, navigate to Filters → DNS blocklists and add desired blocklists
-3. After migrating to subdomain routing, the DNS rewrite must be a wildcard entry rather than a single root-domain entry. In Filters → DNS rewrites, add `*.geo-front.net` → LAN IP so that all service subdomains resolve correctly on the local network instead of routing over the AT-Field.
+3. After migrating to subdomain routing, the DNS rewrite must be a wildcard entry rather than a single root-domain entry. In Filters → DNS rewrites, point `*.geo-front.net` at the AT-Field IPv4 (not the LAN IP: Traefik no longer listens on the LAN). Check resolution on Wi-Fi with the AT-Field enabled.
 
 ### 5. Samba — Set gendo's Samba Password
 

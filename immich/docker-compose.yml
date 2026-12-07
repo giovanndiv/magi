@@ -18,6 +18,7 @@ services:
     restart: always
     labels:
       - traefik.enable=true
+      - traefik.http.routers.immich.middlewares=at-field-admin@docker
       - traefik.http.routers.immich.rule=(Host(`${IMMICH_HOSTNAME}`))
       - traefik.http.routers.immich.tls=true
       - traefik.http.routers.immich.tls.certresolver=myresolver

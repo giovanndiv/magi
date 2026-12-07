@@ -1,6 +1,7 @@
 services:
   traefik:
-    image: ghcr.io/traefik/traefik:3.6
+    # Pinned: the AT-Field allowlist and apex behaviour were verified on 3.6.25.
+    image: ghcr.io/traefik/traefik:3.6.25
     container_name: traefik
     restart: always
     environment:
@@ -17,6 +18,12 @@ services:
       - --entrypoints.web.http.redirections.entryPoint.to=web-secure
       - --entrypoints.web.http.redirections.entryPoint.scheme=https
       - --entrypoints.web.http.redirections.entrypoint.permanent=true
+      # Match the TCP peer on both AT-Field entrypoints. Trust no upstream
+      # proxy for incoming forwarded headers.
+      - --entrypoints.web.forwardedheaders.insecure=false
+      - --entrypoints.web-secure.forwardedheaders.insecure=false
+      - --entrypoints.web.http.middlewares=at-field@docker
+      - --entrypoints.web-secure.http.middlewares=at-field@docker
       - --certificatesresolvers.myresolver.acme.dnschallenge=${DNS_CHALLENGE:-true}
       - --certificatesresolvers.myresolver.acme.dnschallenge.provider=${DNS_CHALLENGE_PROVIDER:-cloudflare}
       - --certificatesresolvers.myresolver.acme.dnschallenge.resolvers=1.1.1.1:53,8.8.8.8:53
@@ -24,21 +31,36 @@ services:
       - --certificatesresolvers.myresolver.acme.email=${LETS_ENCRYPT_EMAIL}
       - --certificatesresolvers.myresolver.acme.storage=/letsencrypt/acme.json
     ports:
-      - "80:80"
-      - "443:443"
+      - "${ATFIELD_BIND_IPV4:?set ATFIELD_BIND_IPV4 in .env}:80:80/tcp"
+      - "${ATFIELD_BIND_IPV4:?set ATFIELD_BIND_IPV4 in .env}:443:443/tcp"
     volumes:
       - ${CONFIG_ROOT:-.}/letsencrypt:/letsencrypt
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
     extra_hosts:
       - host.docker.internal:172.17.0.1
+    # Fixed address on nerv so qBittorrent can trust exactly this proxy
+    # (web_ui_reverse_proxies_list) instead of the whole Docker subnet.
+    networks:
+      default:
+        ipv4_address: ${TRAEFIK_NERV_IP:?set TRAEFIK_NERV_IP in .env}
     labels:
       - traefik.enable=true
-      - "traefik.http.routers.wildcard-tls.rule=Host(`${BASE_HOSTNAME}`)"
+      # This is a source-address check. Device authorization is enforced by
+      # the AT-Field access policy before traffic reaches Traefik.
+      - "traefik.http.middlewares.at-field.ipallowlist.sourcerange=${ATFIELD_SUBNET:?set ATFIELD_SUBNET in .env}"
+      # Owner-only routers (everything except Jellyfin and the apex). List the
+      # owner's devices' AT-Field IPv4s plus nerv's own (the bw CLI on nerv
+      # reaches Vaultwarden through Traefik). tag:limited devices pass the
+      # tailnet policy for :443 but only Jellyfin admits them.
+      - "traefik.http.middlewares.at-field-admin.ipallowlist.sourcerange=${ATFIELD_ADMIN_SOURCERANGE:?set ATFIELD_ADMIN_SOURCERANGE in .env}"
+      # Retain the apex and wildcard ACME certificate without exposing the API.
+      - "traefik.http.routers.wildcard-tls.rule=Host(`${BASE_HOSTNAME}`) && Path(`/`)"
+      - "traefik.http.routers.wildcard-tls.entrypoints=web-secure"
       - "traefik.http.routers.wildcard-tls.tls=true"
       - "traefik.http.routers.wildcard-tls.tls.certresolver=myresolver"
       - "traefik.http.routers.wildcard-tls.tls.domains[0].main=${BASE_HOSTNAME}"
       - "traefik.http.routers.wildcard-tls.tls.domains[0].sans=*.${BASE_HOSTNAME}"
-      - "traefik.http.routers.wildcard-tls.service=api@internal"
+      - "traefik.http.routers.wildcard-tls.service=noop@internal"
     healthcheck:
       test: ["CMD", "traefik", "healthcheck", "--ping"]
       interval: 1m
@@ -49,6 +71,8 @@ services:
     image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls8
     container_name: sonarr
     environment:
+      - SONARR__SERVER__TRUSTEDNETWORKS=${TRAEFIK_NERV_IP:?set TRAEFIK_NERV_IP in .env}/32
+      - SONARR__AUTH__TRUSTCGNATIPADDRESSES=true
       - PUID=${USER_ID}
       - PGID=${GROUP_ID}
       - TZ=${TIMEZONE}
@@ -64,6 +88,7 @@ services:
       retries: 10
     labels:
       - traefik.enable=true
+      - traefik.http.routers.sonarr.middlewares=at-field-admin@docker
       - traefik.http.routers.sonarr.rule=Host(`${SONARR_HOSTNAME}`)
       - traefik.http.routers.sonarr.tls=true
       - traefik.http.routers.sonarr.tls.certresolver=myresolver
@@ -81,6 +106,8 @@ services:
     image: lscr.io/linuxserver/radarr:6.4.4.10685-ls324
     container_name: radarr
     environment:
+      - RADARR__SERVER__TRUSTEDNETWORKS=${TRAEFIK_NERV_IP:?set TRAEFIK_NERV_IP in .env}/32
+      - RADARR__AUTH__TRUSTCGNATIPADDRESSES=true
       - PUID=${USER_ID}
       - PGID=${GROUP_ID}
       - TZ=${TIMEZONE}
@@ -96,6 +123,7 @@ services:
       retries: 10
     labels:
       - traefik.enable=true
+      - traefik.http.routers.radarr.middlewares=at-field-admin@docker
       - traefik.http.routers.radarr.rule=Host(`${RADARR_HOSTNAME}`)
       - traefik.http.routers.radarr.tls=true
       - traefik.http.routers.radarr.tls.certresolver=myresolver
@@ -113,6 +141,8 @@ services:
     image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls8
     container_name: sonarr-anime
     environment:
+      - SONARR__SERVER__TRUSTEDNETWORKS=${TRAEFIK_NERV_IP:?set TRAEFIK_NERV_IP in .env}/32
+      - SONARR__AUTH__TRUSTCGNATIPADDRESSES=true
       - PUID=${USER_ID}
       - PGID=${GROUP_ID}
       - TZ=${TIMEZONE}
@@ -128,6 +158,7 @@ services:
       retries: 10
     labels:
       - traefik.enable=true
+      - traefik.http.routers.sonarr-anime.middlewares=at-field-admin@docker
       - traefik.http.routers.sonarr-anime.rule=Host(`${SONARR_ANIME_HOSTNAME}`)
       - traefik.http.routers.sonarr-anime.tls=true
       - traefik.http.routers.sonarr-anime.tls.certresolver=myresolver
@@ -145,6 +176,8 @@ services:
     image: lscr.io/linuxserver/radarr:6.4.4.10685-ls324
     container_name: radarr-anime
     environment:
+      - RADARR__SERVER__TRUSTEDNETWORKS=${TRAEFIK_NERV_IP:?set TRAEFIK_NERV_IP in .env}/32
+      - RADARR__AUTH__TRUSTCGNATIPADDRESSES=true
       - PUID=${USER_ID}
       - PGID=${GROUP_ID}
       - TZ=${TIMEZONE}
@@ -160,6 +193,7 @@ services:
       retries: 10
     labels:
       - traefik.enable=true
+      - traefik.http.routers.radarr-anime.middlewares=at-field-admin@docker
       - traefik.http.routers.radarr-anime.rule=Host(`${RADARR_ANIME_HOSTNAME}`)
       - traefik.http.routers.radarr-anime.tls=true
       - traefik.http.routers.radarr-anime.tls.certresolver=myresolver
@@ -190,6 +224,7 @@ services:
       retries: 10
     labels:
       - traefik.enable=true
+      - traefik.http.routers.lidarr.middlewares=at-field-admin@docker
       - traefik.http.routers.lidarr.rule=Host(`${LIDARR_HOSTNAME}`)
       - traefik.http.routers.lidarr.tls=true
       - traefik.http.routers.lidarr.tls.certresolver=myresolver
@@ -224,6 +259,7 @@ services:
       retries: 10
     labels:
       - traefik.enable=true
+      - traefik.http.routers.bazarr.middlewares=at-field-admin@docker
       - traefik.http.routers.bazarr.rule=Host(`${BAZARR_HOSTNAME}`)
       - traefik.http.routers.bazarr.tls=true
       - traefik.http.routers.bazarr.tls.certresolver=myresolver
@@ -255,6 +291,7 @@ services:
       retries: 10
     labels:
       - traefik.enable=true
+      - traefik.http.routers.seerr.middlewares=at-field-admin@docker
       - traefik.http.routers.seerr.rule=(Host(`${SEERR_HOSTNAME}`))
       - traefik.http.routers.seerr.tls=true
       - traefik.http.routers.seerr.tls.certresolver=myresolver
@@ -272,6 +309,8 @@ services:
     image: lscr.io/linuxserver/prowlarr:3.1.0.5799-ls171
     container_name: prowlarr
     environment:
+      - PROWLARR__SERVER__TRUSTEDNETWORKS=${TRAEFIK_NERV_IP:?set TRAEFIK_NERV_IP in .env}/32
+      - PROWLARR__AUTH__TRUSTCGNATIPADDRESSES=true
       - PUID=${USER_ID}
       - PGID=${GROUP_ID}
       - TZ=${TIMEZONE}
@@ -286,6 +325,7 @@ services:
       retries: 10
     labels:
       - traefik.enable=true
+      - traefik.http.routers.prowlarr.middlewares=at-field-admin@docker
       - traefik.http.routers.prowlarr.rule=Host(`${PROWLARR_HOSTNAME}`)
       - traefik.http.routers.prowlarr.tls=true
       - traefik.http.routers.prowlarr.tls.certresolver=myresolver
@@ -307,6 +347,7 @@ services:
     restart: always
     labels:
       - traefik.enable=true
+      - traefik.http.routers.suggestarr.middlewares=at-field-admin@docker
       - traefik.http.routers.suggestarr.rule=Host(`${SUGGESTARR_HOSTNAME}`)
       - traefik.http.routers.suggestarr.tls=true
       - traefik.http.routers.suggestarr.tls.certresolver=myresolver
@@ -331,11 +372,6 @@ services:
       - LOG_HTML=${LOG_HTML:-false}
       - CAPTCHA_SOLVER=${CAPTCHA_SOLVER:-none}
       - TZ=${TIMEZONE}
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.flaresolverr.rule=PathPrefix(`/flaresolverr`)
-      - traefik.http.routers.flaresolverr.tls=true
-      - traefik.http.services.flaresolverr.loadbalancer.server.port=8191
     profiles:
       - flaresolverr
   autobrr:
@@ -349,6 +385,7 @@ services:
       - ${CONFIG_ROOT:-.}/autobrr:/config
     labels:
       - traefik.enable=true
+      - traefik.http.routers.autobrr.middlewares=at-field-admin@docker
       - traefik.http.routers.autobrr.rule=Host(`${AUTOBRR_HOSTNAME}`)
       - traefik.http.routers.autobrr.tls=true
       - traefik.http.routers.autobrr.tls.certresolver=myresolver
@@ -399,7 +436,7 @@ services:
       - traefik.http.routers.qbittorrent.tls=true
       - traefik.http.routers.qbittorrent.tls.certresolver=myresolver
       - traefik.http.services.qbittorrent.loadbalancer.server.port=8080
-      - traefik.http.routers.qbittorrent.middlewares=qbittorrent-drop-encoding
+      - traefik.http.routers.qbittorrent.middlewares=at-field-admin@docker,qbittorrent-drop-encoding
       # https://github.com/VueTorrent/VueTorrent/issues/2718#issuecomment-4189837679
       - traefik.http.middlewares.qbittorrent-drop-encoding.headers.customrequestheaders.Accept-Encoding=
       - com.centurylinklabs.watchtower.depends-on=vpn
@@ -511,6 +548,7 @@ services:
       retries: 10
     labels:
       - traefik.enable=true
+      - traefik.http.routers.profilarr.middlewares=at-field-admin@docker
       - traefik.http.routers.profilarr.rule=Host(`${PROFILARR_HOSTNAME}`)
       - traefik.http.routers.profilarr.tls=true
       - traefik.http.routers.profilarr.tls.certresolver=myresolver
@@ -542,6 +580,7 @@ services:
       - PGID=${GROUP_ID}
     labels:
       - traefik.enable=true
+      - traefik.http.routers.cleanuparr.middlewares=at-field-admin@docker
       - traefik.http.routers.cleanuparr.rule=Host(`${CLEANUPARR_HOSTNAME}`)
       - traefik.http.routers.cleanuparr.tls=true
       - traefik.http.routers.cleanuparr.tls.certresolver=myresolver
@@ -567,6 +606,7 @@ services:
     restart: always
     labels:
       - traefik.enable=true
+      - traefik.http.routers.sabnzbd.middlewares=at-field-admin@docker
       - traefik.http.routers.sabnzbd.rule=(Host(`${HOSTNAME}`) && PathPrefix(`/sabnzbd`))
       - traefik.http.routers.sabnzbd.tls=true
       - traefik.http.routers.sabnzbd.tls.certresolver=myresolver
@@ -593,9 +633,6 @@ services:
     volumes:
       - ${CONFIG_ROOT:-.}/jellyfin:/config
       - ${DATA_ROOT}:/data
-    ports:
-      - "7359:7359/udp"
-      - "1900:1900/udp"
     restart: always
     healthcheck:
       # The Jellyfin image (Ubuntu) has curl but no wget. The long start_period
@@ -635,6 +672,7 @@ services:
     restart: unless-stopped
     labels:
       - traefik.enable=true
+      - traefik.http.routers.calibre.middlewares=at-field-admin@docker
       - traefik.http.routers.calibre.rule=Host(`${CALIBRE_HOSTNAME}`)
       - traefik.http.routers.calibre.tls=true
       - traefik.http.routers.calibre.tls.certresolver=myresolver
@@ -673,6 +711,7 @@ services:
       [sh, -c, "cp -n /app/config/tpl/*.yaml /app/config && node server.js"]
     labels:
       - traefik.enable=true
+      - traefik.http.routers.homepage.middlewares=at-field-admin@docker
       - traefik.http.routers.homepage.rule=(Host(`${HOSTNAME}`) && PathPrefix(`/`))
       - traefik.http.routers.homepage.tls=true
       - traefik.http.routers.homepage.tls.certresolver=myresolver
@@ -721,6 +760,7 @@ services:
       - ${CONFIG_ROOT:-.}/dozzle:/data
     labels:
       - traefik.enable=true
+      - traefik.http.routers.dozzle.middlewares=at-field-admin@docker
       - traefik.http.routers.dozzle.rule=Host(`${DOZZLE_HOSTNAME}`)
       - traefik.http.routers.dozzle.tls=true
       - traefik.http.routers.dozzle.tls.certresolver=myresolver
@@ -736,3 +776,8 @@ services:
 networks:
   default:
     name: nerv
+    ipam:
+      config:
+        - subnet: ${NERV_SUBNET:-172.18.0.0/16}
+          # Keep dynamic addresses away from the static Traefik endpoint.
+          ip_range: ${NERV_DYNAMIC_RANGE:-172.18.0.0/24}

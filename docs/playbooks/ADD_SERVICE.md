@@ -80,6 +80,15 @@ proceed.
    - `traefik.http.routers.<service>.tls=true`
    - `traefik.http.routers.<service>.tls.certresolver=myresolver`
    - `traefik.http.services.<service>.loadbalancer.server.port=<webui-port>`
+   - `traefik.http.routers.<service>.middlewares=at-field-admin@docker`. **Every
+     router gets this** (owner devices only, see
+     `docs/playbooks/AT_FIELD_WEB_ACCESS.md`) unless it is deliberately visible
+     to `tag:limited` devices. Today only `jellyfin` and the apex `wildcard-tls`
+     router go without it. Coverage is opt-in per router, so a router that
+     forgets it is open to limited devices. If the service has its own
+     middlewares, chain them after it
+     (`at-field-admin@docker,<service>-stripprefix`). A service with several
+     routers (UI plus websocket, for example) needs it on each one.
    - Add a matching `<SERVICE>_HOSTNAME=<service>.${BASE_HOSTNAME}` entry to
      `.env.example`.
 
@@ -223,8 +232,11 @@ proceed.
 
 8. **Smoke-test routing and auth for web-exposed services.** Container health is
    not proof the web UI works. From nerv, hit the service through Traefik (use
-   `--resolve` so you don't depend on DNS):
-   - Reachable / routed: `curl -sk --resolve <SERVICE>_HOST:443:127.0.0.1 -o /dev/null -w "%{http_code}\n" https://<service>.geo-front.net/`
+   `--resolve` so you don't depend on DNS; Traefik listens only on the AT-Field
+   IPv4 from `tailscale ip -4`):
+   - Reachable / routed: `curl -sk --resolve <service>.geo-front.net:443:<ATFIELD_BIND_IPV4> -o /dev/null -w "%{http_code}\n" https://<service>.geo-front.net/`
+   - Admin tier: a 403 here means nerv's own AT-Field IPv4 is missing from
+     `ATFIELD_ADMIN_SOURCERANGE`, or the router is wrong. It is not a service fault.
    - If auth is enabled: confirm an unauthenticated request is redirected or
      rejected (3xx/401), valid credentials are accepted, and **bad credentials
      are refused (401)**. Report the result.
