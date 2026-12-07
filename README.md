@@ -126,7 +126,7 @@ If you want to show Jellyfin information in the homepage, create it in Jellyfin 
 | `ADGUARD_USERNAME`             | Optional - AdGuard Home username to show details in the homepage, if enabled                                                                                                                           |                                                  |
 | `ADGUARD_PASSWORD`             | Optional - AdGuard Home password to show details in the homepage, if enabled                                                                                                                           |                                                  |
 | `QBITTORRENT_USERNAME`         | qBittorrent username to access the web UI                                                                                                                                                              | `admin`                                          |
-| `QBITTORRENT_PASSWORD`         | qBittorrent password to access the web UI                                                                                                                                                              | `adminadmin`                                     |
+| `QBITTORRENT_PASSWORD`         | qBittorrent password to access the web UI                                                                                                                                                              | `changeme`                                       |
 | `DNS_CHALLENGE`                | Enable/Disable DNS01 challenge, set to `false` to disable.                                                                                                                                             | `true`                                           |
 | `DNS_CHALLENGE_PROVIDER`       | Provider for DNS01 challenge, [see list here](https://doc.traefik.io/traefik/https/acme/#providers).                                                                                                   | `cloudflare`                                     |
 | `LETS_ENCRYPT_CA_SERVER`       | Let's Encrypt CA Server used to generate certificates, set to production by default.<br/>Set to `https://acme-staging-v02.api.letsencrypt.org/directory` to test your changes with the staging server. | `https://acme-v02.api.letsencrypt.org/directory` |
@@ -215,8 +215,7 @@ Their API keys can be found in Settings > Security > API Key.
 
 ## qBittorrent
 
-Running `update-config.sh` will set qBittorrent's password to `adminadmin`. If you wish to update the password manually,
-since qBittorrent v4.6.2, a temporary password is generated on startup. Get it with `docker compose logs qbittorrent`:
+`update-config.sh` does not set qBittorrent's password. Since qBittorrent v4.6.2, a temporary password is generated on startup. Get it with `docker compose logs qbittorrent`:
 
 ```
 The WebUI administrator username is: admin
@@ -226,13 +225,7 @@ The WebUI administrator password was not set. A temporary password is provided f
 Use this password to access the UI, then go to Settings > Web UI and set your own password,
 then set it in `.env`'s `QBITTORRENT_PASSWORD` variable.
 
-The login page can be disabled on for the local network in by enabling `Bypass authentication for clients`.
-
-```
-192.168.0.0/16
-127.0.0.0/8
-172.17.0.0/16
-```
+Do not enable `Bypass authentication for clients in whitelisted IP subnets` for the Docker subnet: Traefik is on that subnet, so the API would be reachable without a login. In this stack the password is kept in Vaultwarden ("qBittorrent WebUI") and mirrored to `.env`.
 
 Set the default save path to `/data/torrents` in Settings, and restrict the network interface to WireGuard (`wg0`).
 
@@ -372,7 +365,7 @@ module.exports = {
   ],
   sonarr: ["http://sonarr:8989/sonarr?apikey=<api_key>"],
   radarr: ["http://radarr:7878/radarr?apikey=<api_key>"],
-  torrentClients: ["qbittorrent:http://admin:adminadmin@vpn:8080"],
+  torrentClients: ["qbittorrent:http://admin:<url_encoded_password>@vpn:8080"], // special characters in the password must be percent-encoded
   linkDirs: ["/data/torrents"],
   ...
 }

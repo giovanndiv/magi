@@ -1,6 +1,10 @@
 #!/bin/bash
 
 # See https://stackoverflow.com/a/44864004 for the sed GNU/BSD compatible hack
+#
+# qBittorrent is intentionally not touched: its WebUI password is generated,
+# stored in Vaultwarden (org magi, collection services, item "qBittorrent WebUI")
+# and mirrored to .env QBITTORRENT_PASSWORD. Never reset it to a default here.
 
 function update_arr_config {
   echo "Updating ${container} configuration..."
@@ -13,15 +17,6 @@ function update_arr_config {
   sed -i.bak 's/^'"${CONTAINER_NAME_UPPER}"'_API_KEY=.*/'"${CONTAINER_NAME_UPPER}"'_API_KEY='"$(sed -n 's/.*<ApiKey>\(.*\)<\/ApiKey>.*/\1/p' "${CONFIG_ROOT:-.}"/"$container"/config.xml)"'/' .env && rm .env.bak
   echo "Update of ${container} configuration complete, restarting..."
   docker compose restart "$container"
-}
-
-function update_qbittorrent_config {
-    echo "Updating ${container} configuration..."
-    docker compose stop "$container"
-    until [ -f "${CONFIG_ROOT:-.}"/"$container"/qBittorrent/qBittorrent.conf ]; do sleep 1; done
-    sed -i.bak '/WebUI\\ServerDomains=*/a WebUI\\Password_PBKDF2="@ByteArray(ARQ77eY1NUZaQsuDHbIMCA==:0WMRkYTUWVT9wVvdDtHAjU9b3b7uB8NR1Gur2hmQCvCDpm39Q+PsJRJPaCU51dEiz+dTzh8qbPsL8WkFljQYFQ==)"' "${CONFIG_ROOT:-.}"/"$container"/qBittorrent/qBittorrent.conf && rm "${CONFIG_ROOT:-.}"/"$container"/qBittorrent/qBittorrent.conf.bak
-    echo "Update of ${container} configuration complete, restarting..."
-    docker compose start "$container"
 }
 
 function update_bazarr_config {
@@ -50,7 +45,5 @@ for container in $(docker ps --format '{{.Names}}'); do
     update_arr_config "radarr-anime" "7979"
   elif [[ "$container" =~ ^(bazarr)$ ]]; then
     update_bazarr_config "$container"
-  elif [[ "$container" =~ ^(qbittorrent)$ ]]; then
-    update_qbittorrent_config "$container"
   fi
 done
