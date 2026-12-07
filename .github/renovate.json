@@ -57,7 +57,8 @@
         "!joplin/server",
         "!ghcr.io/home-assistant/home-assistant",
         "!ghcr.io/traefik/traefik",
-        "!qmcgaw/gluetun"
+        "!qmcgaw/gluetun",
+        "!tailscale/tailscale"
       ],
       "groupName": "stateless images (monthly)",
       "groupSlug": "stateless-images-monthly"
@@ -93,12 +94,21 @@
       ]
     },
     {
-      "description": "Critical path (ingress and VPN): never grouped, one PR per image.",
+      "description": "Critical path (ingress and VPN; gluetun is being pinned to a full v3.x.y tag separately): never grouped, one PR per image.",
       "matchManagers": ["docker-compose"],
       "matchPackageNames": ["ghcr.io/traefik/traefik", "qmcgaw/gluetun"],
       "addLabels": ["critical-path"],
       "prBodyNotes": [
         "**Critical path.** Traefik: re-run the AT-Field access matrix after deploying. Gluetun: qBittorrent shares its network namespace, so apply grab safety and confirm the VPN is healthy and qBittorrent reachable before re-enabling download clients."
+      ]
+    },
+    {
+      "description": "AT-Field exit node (tailscale-vpn, inside Gluetun's namespace). Holds node identity in ./tailscale-vpn/state: never grouped, one PR.",
+      "matchManagers": ["docker-compose"],
+      "matchPackageNames": ["tailscale/tailscale"],
+      "addLabels": ["stateful", "critical-path"],
+      "prBodyNotes": [
+        "**AT-Field exit node.** Back up `./tailscale-vpn/state` whole before deploying (it holds the node key; losing it means re-keying with a new auth key). Keep the version in step with the host tailscaled. After deploying, confirm `nerv-vpn` is online in the AT-Field admin and re-run the exit-node leak test."
       ]
     },
     {

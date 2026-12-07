@@ -23,7 +23,9 @@ PR types Renovate opens, by label:
 - `image-update` only: the **stateless images (monthly)** group. One deploy for all.
 - `stateful`: holds a database or app state under `~/magi`. One PR per image. Full
   backup and rollback steps apply.
-- `critical-path`: Traefik (ingress) or Gluetun (VPN that qBittorrent shares).
+- `critical-path`: Traefik (ingress), Gluetun (VPN that qBittorrent and the
+  `tailscale-vpn` exit node share) or `tailscale/tailscale` (the exit node; also
+  `stateful`, its `./tailscale-vpn/state` holds the node key).
 - `major`: always its own PR. **STOP** for the human's go/no-go before step 4.
 
 Images on moving tags (`:latest`, `:release`, `:stable`) get no Renovate PRs; pin
@@ -136,9 +138,12 @@ must read `healthy 0`. Only then `docker start autoheal`.
   works).
 - **qBittorrent / Gluetun:** Gluetun healthy, the VPN exit IP is the VPN's
   (`docker exec vpn wget -qO- https://ipinfo.io/ip`), qBittorrent UI reachable.
+- **tailscale-vpn (exit node):** `nerv-vpn` online in the AT-Field admin, container
+  `healthy`, then the exit-node leak test from CLAUDE.md (client on `nerv-vpn` shows
+  the VPN IP and non-ISP DNS). Also run this after a Gluetun upgrade: it shares
+  Gluetun's network namespace.
 - **Traefik:** every subdomain answers with the wildcard certificate; re-run the
-  AT-Field access checks (`docs/playbooks/AT_FIELD_WEB_ACCESS.md` once that
-  playbook is merged).
+  AT-Field acceptance matrix (`docs/playbooks/AT_FIELD_WEB_ACCESS.md`).
 - **Vaultwarden:** log in, open an item; run the backup container once.
 - **Others:** UI loads and the homepage widget shows data.
 

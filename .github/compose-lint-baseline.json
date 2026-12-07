@@ -82,9 +82,6 @@
   "tandoor-backup": {
     "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
   },
-  "traefik": {
-    "image-floating": "pre-existing 2026-12-06; partial tag, pin to a full version (backlog: Pin remaining floating images)"
-  },
   "vpn": {
     "image-floating": "pre-existing 2026-12-06; partial tag, pin to a full version (backlog: Pin remaining floating images)"
   }
