@@ -55,7 +55,7 @@
 - apt upgrade on nerv — 103 packages pending, Debian bumped 13.4 to 13.5. Do during a maintenance window when cross-seed is idle and no seeding is at risk; check for a required reboot afterward and confirm the VPN container and qBittorrent come back healthy.
 
 ### Services To Add
-- **PT ratio-building cleanup** (T-0103; needed before raising autobrr's 8/day cap): remove `pt-fl` torrents only once seeded 240 h OR ratio >= 1.0, whichever first. Never earlier (hit-and-run). After a day of data, size the daily cap (T-0104) from real upload throughput, not storage.
+- ✓ **PT ratio-building cleanup** (T-0103) live 2026-12-06 via pt-fl category share limits (see CLAUDE.md). Remaining: remove `pt-fl` torrents only once seeded 240 h OR ratio >= 1.0, whichever first. Never earlier (hit-and-run). After a day of data, size the daily cap (T-0104) from real upload throughput, not storage.
 - **Cross-seed daemon mode**: the recovery run used a one-shot `dataDirs` search config. Strip `dataDirs` and switch cross-seed to daemon mode for ongoing cross-seeding of new downloads. When doing so, watch for injected torrents landing stopped/"done" and not announcing.
 - Immich: photo management, add when ready (note: needs ~3-4GB RAM, heaviest service)
 - Ollama + Open WebUI: local LLM, CPU only at 16GB RAM, expect ~5-10 tok/sec
