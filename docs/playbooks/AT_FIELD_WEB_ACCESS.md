@@ -8,6 +8,7 @@ How it fits together:
 - The tailnet policy decides which devices can reach that address at all.
 - A host `DOCKER-USER` rule drops anything DNATed to Traefik from that address that did not arrive on `tailscale0`.
 - Both Traefik entrypoints run the `at-field` IP allowlist (`ATFIELD_SUBNET`, the AT-Field CGNAT range) against the TCP peer, and ignore incoming forwarded headers.
+- Two tiers: every router except Jellyfin (and the apex) also runs `at-field-admin`, limited to the owner's devices (`ATFIELD_ADMIN_SOURCERANGE`). Limited devices (tailnet tag `tag:limited`, e.g. a box at family) reach Jellyfin only, which keeps its own login. The admin list must include nerv's own AT-Field IPv4, or the host `bw` CLI loses Vaultwarden. Its `.env.example` placeholder blocks everything until filled in.
 - The arrs trust forwarded headers only from Traefik's fixed address (`TRAEFIK_NERV_IP`) and treat AT-Field CGNAT clients as local, so `DisabledForLocalAddresses` skips the login. qBittorrent does the same with its reverse-proxy and subnet-bypass settings.
 
 Concrete values for nerv (addresses, the current subnet and gateway) live in the owner-private file `~/t0087/at-field-cutover-values.md` (mode 600, untracked). Never copy them into tracked files: gitleaks flags real AT-Field and LAN host addresses.
@@ -171,7 +172,7 @@ Expected downtime: about 5–10 minutes for all web UIs and LAN DNS through AdGu
 
   To export the AdGuard rewrites again: AdGuard UI, Filters → DNS rewrites, or the API `GET /control/rewrite/list` with the admin credentials.
 - **W3. Apply the config.**
-  - Append the five values from the values file to `~/magi/.env`. They are harmless on the old compose.
+  - Append the five values from the values file to `~/magi/.env`, plus `ATFIELD_ADMIN_SOURCERANGE` (owner device AT-Field IPs as /32s, including nerv's own). They are harmless on the old compose.
   - Merge PR #66 (owner), then `git pull origin master`.
   - `docker compose config --quiet`. Any `${VAR:?}` error means a value is missing. Stop and fix.
 - **W4. Stop everything.** `docker compose down`, without `-v`, which leaves volumes and bind mounts alone. Check that `docker network ls | grep -w nerv` is empty.

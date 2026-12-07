@@ -22,6 +22,7 @@ services:
       USERMAP_GID: ${GROUP_ID}
     labels:
       - traefik.enable=true
+      - traefik.http.routers.paperless.middlewares=at-field-admin@docker
       - traefik.http.routers.paperless.rule=(Host(`${HOSTNAME}`) && PathPrefix(`/paperless`))
       - traefik.http.routers.paperless.tls=true
       - traefik.http.routers.paperless.tls.certresolver=myresolver

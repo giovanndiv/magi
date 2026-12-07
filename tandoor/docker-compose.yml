@@ -16,6 +16,7 @@ services:
       retries: 10
     labels:
       - traefik.enable=true
+      - traefik.http.routers.tandoor.middlewares=at-field-admin@docker
       - traefik.http.routers.tandoor.rule=(Host(`${HOSTNAME}`) && PathPrefix(`/recipes`))
       - traefik.http.routers.tandoor.tls=true
       - traefik.http.routers.tandoor.tls.certresolver=myresolver
