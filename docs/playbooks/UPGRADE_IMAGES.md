@@ -97,9 +97,13 @@ covers that.
     docker compose stop <service> [<service-anime>]
     STAMP=$(date +%Y%m%d)-<current-tag>
     sudo mkdir -p ~/backups/upgrades
-    sudo cp -a ~/magi/<service> ~/backups/upgrades/<service>-$STAMP
+    for d in <service> [<service-anime>]; do
+      sudo cp -a ~/magi/$d ~/backups/upgrades/$d-$STAMP
+    done
 
-Verify the copy (`sudo du -sh` both, and the `.db`/`-wal` files are present).
+Back up **every** instance that uses the image: `sonarr-anime` and `radarr-anime`
+have their own config directories and their own databases, and they migrate too.
+Verify each copy (`sudo du -sh` source and copy, and the `.db`/`-wal` files are present).
 Subdirectory services keep their data under their own folder (e.g.
 `~/magi/vaultwarden/`).
 
@@ -161,8 +165,10 @@ notable. Keep the backup until the next monthly window, then delete it.
 ## Rollback
 
     docker compose stop <service> [<service-anime>]
-    sudo mv ~/magi/<service> ~/magi/<service>.failed-$(date +%Y%m%d)
-    sudo cp -a ~/backups/upgrades/<service>-$STAMP ~/magi/<service>
+    for d in <service> [<service-anime>]; do
+      sudo mv ~/magi/$d ~/magi/$d.failed-$(date +%Y%m%d)
+      sudo cp -a ~/backups/upgrades/$d-$STAMP ~/magi/$d
+    done
     git revert <merge-commit> && git push origin master   (via a PR, per CLAUDE.md)
     docker compose up -d <service> [<service-anime>]
 

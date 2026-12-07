@@ -126,8 +126,9 @@
       "groupSlug": "immich"
     },
     {
-      "description": "Immich's Postgres and Redis versions are dictated by Immich's release compose file. No major/minor bumps here (a Postgres major needs a dump/restore); only digest refreshes of the pinned tags.",
+      "description": "Immich's Postgres and Redis versions are dictated by Immich's release compose file. No major/minor bumps here (a Postgres major needs a dump/restore); only digest refreshes of the pinned tags. Scoped to those two images so immich-server and machine-learning still get updates once pinned.",
       "matchFileNames": ["immich/docker-compose.yml"],
+      "matchPackageNames": ["ghcr.io/immich-app/postgres", "public.ecr.aws/docker/library/redis"],
       "matchUpdateTypes": ["major", "minor"],
       "enabled": false
     },
