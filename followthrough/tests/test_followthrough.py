@@ -254,9 +254,54 @@ class Fixes(unittest.TestCase):
         occ = ft.expand({"start": dt.datetime(2026, 3, 1, 18, tzinfo=ft.TZ), "rrule": "FREQ=DAILY;UNTIL=20260303"},
                         w1, stats)
         self.assertEqual(len(occ), 3, "date-only UNTIL includes its whole day")
-        occ = ft.expand({"start": start, "rrule": "FREQ=MONTHLY;BYDAY=1MO"}, w1, stats)
+        occ = ft.expand({"start": start, "rrule": "FREQ=YEARLY;BYDAY=1MO"}, w1, stats)
         self.assertEqual(occ, [start])
         self.assertEqual(stats.get("unsupported_rules"), 1)
+
+    def test_r2_1_dry_run_never_writes_state(self):
+        os.environ["FOLLOWTHROUGH_FAKE_MODEL"] = model_file(self.tmp)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = ft.main(["--fixtures", FIX, "--state", self.state, "--now", NOW, "--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertFalse(os.path.exists(self.state), "--dry-run must not create or change state")
+
+    def test_r2_2_cancelled_exception_suppresses_occurrence(self):
+        ics = """BEGIN:VCALENDAR
+BEGIN:VEVENT
+UID:s1
+DTSTART;TZID=America/New_York:20261207T090000
+RRULE:FREQ=DAILY
+SUMMARY:Standup
+END:VEVENT
+BEGIN:VEVENT
+UID:s1
+RECURRENCE-ID;TZID=America/New_York:20261209T090000
+DTSTART;TZID=America/New_York:20261209T090000
+STATUS:CANCELLED
+SUMMARY:Standup
+END:VEVENT
+END:VCALENDAR"""
+        w0 = dt.datetime(2026, 12, 8, tzinfo=ft.TZ)
+        ev = ft.parse_ics(ics, "t", w0, w0 + dt.timedelta(days=4), {})
+        days = sorted(e["when"][:10] for e in ev)
+        self.assertEqual(days, ["2026-12-08", "2026-12-10", "2026-12-11"])
+
+    def test_r2_3_monthly_nth_weekday(self):
+        stats = {}
+        w1 = dt.datetime(2026, 5, 1, tzinfo=ft.TZ)
+        first_mon = ft.expand({"start": dt.datetime(2026, 1, 5, 18, tzinfo=ft.TZ),
+                               "rrule": "FREQ=MONTHLY;BYDAY=1MO"}, w1, stats)
+        self.assertEqual([o.day for o in first_mon], [5, 2, 2, 6])  # Jan 5, Feb 2, Mar 2, Apr 6 2026
+        last_fri = ft.expand({"start": dt.datetime(2026, 1, 30, 12, tzinfo=ft.TZ),
+                              "rrule": "FREQ=MONTHLY;BYDAY=-1FR"}, w1, stats)
+        self.assertEqual([(o.month, o.day) for o in last_fri], [(1, 30), (2, 27), (3, 27), (4, 24)])
+        self.assertEqual(stats, {}, "supported rules are not counted as unsupported")
+
+    def test_r2_3b_calendar_note_when_unsupported(self):
+        st = ft.load_state(self.state)
+        now = dt.datetime.fromisoformat(NOW)
+        self.assertIn('"calendar_note": ""', ft.build_prompt([], [], st, now, {}))
+        self.assertIn("may be incomplete", ft.build_prompt([], [], st, now, {"unsupported_rules": 1}))
 
     def test_9_compose_body_cuts_cleanly(self):
         body = "First sentence here. " * 20

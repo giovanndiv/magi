@@ -255,19 +255,40 @@ def shift_months(start, months: int):
 
 WEEKDAYS = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
 SUPPORTED_PARTS = {"FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY", "WKST"}
+BYDAY_RE = re.compile(r"^([+-]?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)$")
+
+
+def month_weekdays(year: int, month: int, start, specs: list[tuple[int, int]]) -> list:
+    """Dates in year/month matching BYDAY specs [(ordinal or 0, weekday)], keeping start's time."""
+    import calendar
+    days_in = calendar.monthrange(year, month)[1]
+    out = set()
+    for ordinal, wd in specs:
+        hits = [d for d in range(1, days_in + 1) if dt.date(year, month, d).weekday() == wd]
+        if ordinal == 0:
+            out.update(hits)
+        elif 1 <= abs(ordinal) <= len(hits):
+            out.add(hits[ordinal - 1] if ordinal > 0 else hits[ordinal])
+    return [start.replace(year=year, month=month, day=d) for d in sorted(out)]
 
 
 def expand(ev: dict, w1: dt.datetime, stats: dict) -> list:
-    """Occurrences from DTSTART up to w1. Supports DAILY/WEEKLY(+BYDAY)/MONTHLY/YEARLY with
-    INTERVAL, COUNT, UNTIL. Anything else is counted as unsupported and yields DTSTART only."""
+    """Occurrences from DTSTART up to w1. Supports DAILY, WEEKLY (+BYDAY), MONTHLY (+BYDAY with
+    ordinals such as 1MO or -1FR) and YEARLY, with INTERVAL, COUNT, UNTIL. Anything else is counted
+    as unsupported, yields DTSTART only, and the model is told the calendar may be incomplete."""
     start = ev["start"]
     rule = ev.get("rrule")
     if not rule:
         return [start]
     r = dict(p.split("=", 1) for p in rule.split(";") if "=" in p)
     freq = r.get("FREQ", "")
+    specs = []
+    for d in filter(None, r.get("BYDAY", "").split(",")):
+        m = BYDAY_RE.match(d.strip().upper())
+        specs.append((int(m.group(1) or 0), WEEKDAYS[m.group(2)]) if m else None)
     unsupported = (set(r) - SUPPORTED_PARTS) or freq not in {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"} \
-        or ("BYDAY" in r and freq != "WEEKLY")
+        or None in specs or ("BYDAY" in r and freq == "YEARLY") \
+        or (freq == "WEEKLY" and any(o for o, _ in specs if o))
     if unsupported:
         stats["unsupported_rules"] = stats.get("unsupported_rules", 0) + 1
         return [start]
@@ -294,6 +315,9 @@ def expand(ev: dict, w1: dt.datetime, stats: dict) -> list:
             base = week0 - dt.timedelta(days=week0.weekday())
             return [c for c in (base + dt.timedelta(days=d) for d in byday) if as_dt(c) >= as_dt(start)]
         months = k * interval * (12 if freq == "YEARLY" else 1)
+        if freq == "MONTHLY" and specs:
+            y, m = divmod(start.month - 1 + months, 12)
+            return [c for c in month_weekdays(start.year + y, m + 1, start, specs) if as_dt(c) >= as_dt(start)]
         c = shift_months(start, months)
         return [c] if c is not None else []  # skip months without that day, keep going
 
@@ -308,14 +332,18 @@ def expand(ev: dict, w1: dt.datetime, stats: dict) -> list:
 
 
 def parse_ics(text: str, source: str, w0: dt.datetime, w1: dt.datetime, stats: dict) -> list[dict]:
-    masters, overrides, ev = [], [], None
+    masters, overrides, cancelled, ev = [], [], [], None
     for line in unfold(text):
         if line == "BEGIN:VEVENT":
             ev = {"exdates": set(), "source": source}
             continue
         if line == "END:VEVENT":
-            if ev and "start" in ev and ev.get("status") != "CANCELLED":
-                (overrides if "recurrence_id" in ev else masters).append(ev)
+            if ev and "start" in ev:
+                if ev.get("status") == "CANCELLED":
+                    if "recurrence_id" in ev:
+                        cancelled.append(ev)  # suppresses that one occurrence of its series
+                else:
+                    (overrides if "recurrence_id" in ev else masters).append(ev)
             ev = None
             continue
         if ev is None or ":" not in line:
@@ -345,7 +373,7 @@ def parse_ics(text: str, source: str, w0: dt.datetime, w1: dt.datetime, stats: d
             stats["bad_dates"] = stats.get("bad_dates", 0) + 1
             continue
     moved = {}
-    for o in overrides:
+    for o in overrides + cancelled:
         moved.setdefault(o.get("uid"), set()).add(o["recurrence_id"])
     out = []
     for e in masters + overrides:
@@ -444,6 +472,9 @@ def safety_check(texts: list[str], env: dict) -> None:
     """Calendar invites and task notes are untrusted text the model reads. Refuse to push
     anything that contains a secret, a URL or a long token, so injected instructions cannot
     put a credential on the lock screen."""
+    # Every env value of 8+ characters counts as a secret (whole value or its first 16 characters).
+    # Keep env values long and unguessable: a short or common-word value would make ordinary pushes
+    # fail with stage=safety. CASPER_PUSH_URL is public and excluded.
     secrets = [v for k, v in env.items() if v and len(v) >= 8 and k not in ("CASPER_PUSH_URL",)]
     for t in texts:
         if any(s in t or s[:16] in t for s in secrets):
@@ -510,7 +541,8 @@ def bump(st: dict, now: dt.datetime, field: str) -> None:
         del st["weeks"][k]
 
 
-def build_prompt(tasks: list[dict], events: list[dict], st: dict, now: dt.datetime) -> str:
+def build_prompt(tasks: list[dict], events: list[dict], st: dict, now: dt.datetime,
+                 stats: dict | None = None) -> str:
     with open(os.path.join(HERE, "prompt.md"), encoding="utf-8") as fh:
         base = fh.read()
     payload = {
@@ -518,6 +550,9 @@ def build_prompt(tasks: list[dict], events: list[dict], st: dict, now: dt.dateti
         "weekday": now.strftime("%A"),
         "tasks": tasks,
         "calendar_next_days": events,
+        "calendar_note": ("Some recurring events use rules this job cannot expand; the calendar list "
+                          "may be incomplete. Do not claim the owner is free."
+                          if (stats or {}).get("unsupported_rules") else ""),
         "previously_sent": st["sent"],
         "previously_offered_close": st["closed_offered"],
     }
@@ -552,6 +587,9 @@ def main(argv=None) -> int:
 
     now = dt.datetime.fromisoformat(a.now).astimezone(TZ) if a.now else dt.datetime.now(TZ)
     dry = a.dry_run or bool(a.fixtures)
+    # An explicit --dry-run never changes state, so a live check before acceptance cannot make the
+    # first real run suppress items as repeats. (Fixture test runs persist to their own temp state.)
+    persist = not a.dry_run
     st = load_state(a.state)
     env, stats = {}, {}
     stage = "config"
@@ -573,7 +611,7 @@ def main(argv=None) -> int:
         tasks = shape_tasks(raw)
         by_key = {t["key"]: t for t in tasks}
         stage = "model"
-        result = validate(run_model(build_prompt(tasks, events, st, now), a.codex),
+        result = validate(run_model(build_prompt(tasks, events, st, now, stats), a.codex),
                           set(by_key), set(st["closed_offered"]), stats)
         outcome = "quiet"
         if result["send"] and is_repeat(result, by_key, st, now.date()):
@@ -594,14 +632,16 @@ def main(argv=None) -> int:
         st["consecutive_failures"] = 0
         st["failure_notified"] = False
         bump(st, now, outcome)
-        save_state(a.state, st)  # persist before anything optional can fail
+        if persist:
+            save_state(a.state, st)  # persist before anything optional can fail
         log_line(a.state, f"ok outcome={outcome} tasks={len(tasks)} events={len(events)} "
                           f"items={len(result['items'])} close={len(result['close_these'])} "
                           f"dropped_keys={stats.get('dropped_keys', 0)} "
                           f"unsupported_rules={stats.get('unsupported_rules', 0)} "
                           f"bad_dates={stats.get('bad_dates', 0)}")
         hc_ping(env)
-        weekly_line(st, env, now, dry, a.state)
+        if persist:
+            weekly_line(st, env, now, dry, a.state)
         return 0
     except Exception as e:  # noqa: BLE001
         failed_stage = e.stage if isinstance(e, StageError) else stage
@@ -617,7 +657,8 @@ def main(argv=None) -> int:
                 st["failure_notified"] = True
             except Exception:  # noqa: BLE001
                 log_line(a.state, "FAIL failure notice could not be delivered (will retry next run)")
-        save_state(a.state, st)
+        if persist:
+            save_state(a.state, st)
         print(f"follow-through failed at {failed_stage}", file=sys.stderr)
         return 3
 

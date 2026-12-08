@@ -36,7 +36,7 @@ Calendar invites and task notes are untrusted text that the model reads. Codex r
 
 ## Calendar support
 
-Recurring events: DAILY, WEEKLY (with BYDAY), MONTHLY and YEARLY with INTERVAL, COUNT and UNTIL, plus EXDATE and moved instances (RECURRENCE-ID). Months without the start day (the 31st, Feb 29) are skipped, not ended. Other rules (for example "first Monday of the month") show their first date only and are counted as `unsupported_rules` in the log.
+Recurring events: DAILY, WEEKLY (with BYDAY), MONTHLY (with BYDAY, including ordinals such as "first Monday" `1MO` or "last Friday" `-1FR`) and YEARLY, with INTERVAL, COUNT and UNTIL. Also handled: EXDATE, moved instances, and cancelled single instances (RECURRENCE-ID with STATUS:CANCELLED). Months without the start day (the 31st, Feb 29) are skipped, not ended. Any other rule shows its first date only, is counted as `unsupported_rules` in the log, and makes the job tell the model that the calendar may be incomplete.
 
 ## Secrets
 
@@ -65,7 +65,7 @@ Task text and the next days of Calendar go to OpenAI through Codex, the same exp
 Prerequisite: the CASPER `/api/push/notify` PR merged and its Access service token stored in Vaultwarden.
 
     followthrough/setup-secrets.sh
-    python3 -I followthrough/magi_followthrough.py --dry-run      # live sources, push printed not sent
+    python3 -I followthrough/magi_followthrough.py --dry-run      # live sources, push printed not sent, state never written
     install -m 644 followthrough/systemd/magi-followthrough.{service,timer} ~/.config/systemd/user/
     systemctl --user daemon-reload && systemctl --user enable --now magi-followthrough.timer
 
