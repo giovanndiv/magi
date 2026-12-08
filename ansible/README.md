@@ -132,7 +132,10 @@ Known first-run differences against the existing host (cosmetic or one-off):
   the crontab instead of appending a second copy.
 - `/etc/samba/smb.conf` and `/etc/apt/apt.conf.d/50unattended-upgrades` are
   rewritten with the same effective settings (comment-only diff); smbd is
-  restarted once, which drops open SMB sessions.
+  restarted once, which drops open SMB sessions. The old template's
+  `Remove-Unused-Dependencies "true"` (and the other `Remove-*` lines) is gone
+  on purpose: live nerv never set it, so it stays at unattended-upgrades'
+  default (`false`).
 - gendo's and shinji's GECOS comment become "Gendo Ikari" / "Shinji Ikari".
 
 Things the playbook deliberately does not do on a running host: change an
@@ -146,6 +149,10 @@ directory, with the local inventory line from `hosts.example`:
 
 ```bash
 sudo apt install ansible
+# 1. Cron first: the diff must only ADD "#Ansible: <name>" lines above the
+#    four existing jobs. Any added job line means a duplicate; stop there.
+ansible-playbook site.yml --tags host_services --check --diff -K
+# 2. Then the whole playbook.
 ansible-playbook site.yml --check --diff -K
 ```
 
