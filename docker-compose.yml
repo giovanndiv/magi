@@ -512,6 +512,40 @@ services:
       retries: 10
       start_period: 30s
       start_interval: 5s
+  vpn-exit:
+    # Second AirVPN tunnel, used only by the nerv-vpn exit node (tailscale-vpn).
+    # qBittorrent stays on `vpn`, so torrent traffic no longer fills the tunnel
+    # that AT-Field exit clients browse through. Own AirVPN device/key
+    # (Vaultwarden services "AirVPN nerv-vpn-exit"); no forwarded port.
+    image: qmcgaw/gluetun:v3.41.3
+    container_name: vpn-exit
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      - VPN_SERVICE_PROVIDER=airvpn
+      - VPN_TYPE=wireguard
+      - WIREGUARD_PRIVATE_KEY=${AIRVPN_EXIT_PRIVATE_KEY}
+      - WIREGUARD_PRESHARED_KEY=${AIRVPN_EXIT_PRESHARED_KEY}
+      - WIREGUARD_ADDRESSES=${AIRVPN_EXIT_ADDRESSES}
+      - SERVER_COUNTRIES=${AIRVPN_COUNTRY}
+      - SERVER_CITIES=${AIRVPN_CITY:-}
+      - TZ=${TIMEZONE}
+    volumes:
+      - ${CONFIG_ROOT:-.}/gluetun-exit:/gluetun
+    restart: always
+    logging: *default-logging
+    healthcheck:
+      # Same as vpn: Gluetun's built-in tunnel health check.
+      test: ["CMD", "/gluetun-entrypoint", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+      start_interval: 5s
+    profiles:
+      - exit-node
   #
   # nerv-vpn: an AT-Field exit node that egresses via AirVPN. tailscaled runs in
   # userspace (netstack) mode inside the vpn (Gluetun) network namespace, so
@@ -536,9 +570,10 @@ services:
     # same version as the host tailscaled.
     image: tailscale/tailscale:v1.104.7
     container_name: nerv-vpn-ts
-    network_mode: "service:vpn"
+    # Own tunnel (vpn-exit), not qBittorrent's vpn.
+    network_mode: "service:vpn-exit"
     depends_on:
-      vpn:
+      vpn-exit:
         condition: service_healthy
     env_file:
       # Holds only TS_AUTHKEY=<tagged, pre-approved, non-ephemeral, one-off key>.
@@ -563,7 +598,7 @@ services:
       - TS_ENABLE_HEALTH_CHECK=true
       - TS_LOCAL_ADDR_PORT=127.0.0.1:9002
       # Optional, for direct (non-relayed) connections: forward a second AirVPN
-      # port, add it to the vpn service's FIREWALL_VPN_INPUT_PORTS, then set
+      # port, add it to the vpn-exit service's FIREWALL_VPN_INPUT_PORTS, then set
       # TS_TAILSCALED_EXTRA_ARGS=--port=<that port>. Not used today.
       - TZ=${TIMEZONE}
     volumes:
@@ -574,7 +609,7 @@ services:
       # 1) /healthz: 200 once the node has an AT-Field IP (503 before login).
       # 2) Gluetun's health server (127.0.0.1:9999, loopback-only, no auth by
       #    design) proves this container is still in the LIVE vpn namespace and
-      #    the tunnel is healthy. It fails if vpn was restarted underneath us,
+      #    the tunnel is healthy. It fails if vpn-exit was restarted underneath us,
       #    so autoheal reattaches it, as with qbittorrent. Not the control
       #    server :8000: Gluetun is moving all of its routes behind auth.
       #    The image has busybox wget.
@@ -584,7 +619,7 @@ services:
       start_period: 1m
       retries: 10
     labels:
-      - com.centurylinklabs.watchtower.depends-on=vpn
+      - com.centurylinklabs.watchtower.depends-on=vpn-exit
       # No Traefik labels: nothing here is web-exposed.
       # Homepage (optional, link only; no widget exists for Tailscale nodes):
       # - homepage.group=Download

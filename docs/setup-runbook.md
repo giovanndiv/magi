@@ -316,11 +316,13 @@ Media naming is handled directly in each arr instance Settings → Media Managem
 Works around AirVPN WireGuard sessions stalling after long uptime. qBittorrent shares the vpn
 container's network namespace and is not reattached when vpn restarts, so it must be restarted
 after vpn is healthy. A plain `docker restart vpn` leaves qBittorrent offline until autoheal
-catches it.
+catches it. The nerv-vpn exit node (`nerv-vpn-ts`, profile `exit-node`) has its own tunnel,
+`vpn-exit`, and gets the same treatment five minutes later.
 ```bash
 crontab -e
-# Add (one line):
-0 4 * * * docker restart vpn && timeout 300 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" vpn)" = healthy ]; do sleep 5; done' && { docker restart qbittorrent; if docker inspect nerv-vpn-ts >/dev/null 2>&1; then docker restart nerv-vpn-ts; fi; }
+# Add (two lines):
+0 4 * * * docker restart vpn && timeout 300 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" vpn)" = healthy ]; do sleep 5; done' && docker restart qbittorrent
+5 4 * * * if docker inspect vpn-exit >/dev/null 2>&1; then docker restart vpn-exit && timeout 300 sh -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" vpn-exit)" = healthy ]; do sleep 5; done' && docker restart nerv-vpn-ts; fi
 ```
 
 ### 3.10 Seerr
