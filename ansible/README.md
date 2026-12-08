@@ -88,9 +88,9 @@ checks `findmnt --verify` plus the live create policy. It does not reboot.
 `host_vars/nerv.yml.example`; gitignored, mode 600) to the value of
 `TRAEFIK_NERV_IP` in `.env`. The firewall role needs it for the DOCKER-USER
 rule; it is not in tracked vars because gitleaks rejects RFC1918 literals.
-Do not put it inline on the `hosts` line: the empty default in
-`group_vars/all/vars.yml` overrides inline inventory vars and the firewall
-assert fails.
+Do not put it inline on the `hosts` line: on nerv it resolved empty there
+(observed with ansible-core 2.19.11, likely because the host and its group
+are both named `nerv`) and the firewall assert failed.
 
 **4. Run the playbook:**
 

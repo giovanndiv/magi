@@ -2,8 +2,8 @@
 # Initial run: use the LAN IP (SSH not yet restricted to AT-Field).
 # After provisioning: use the Tailscale IP (100.x.x.x).
 # traefik_nerv_ip (TRAEFIK_NERV_IP from .env) goes in host_vars/nerv.yml
-# (copy host_vars/nerv.yml.example), not on the lines below: inline host vars
-# lose to the empty default in group_vars/all.
+# (copy host_vars/nerv.yml.example), not on the lines below: set inline it
+# resolved empty on nerv (host and group share the name `nerv`).
 
 [nerv]
 nerv ansible_host=192.168.x.x ansible_user=gendo ansible_become_password="{{ vault_become_password }}"
