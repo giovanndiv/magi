@@ -34,7 +34,7 @@ class Calendar(unittest.TestCase):
     def setUp(self):
         now = dt.datetime.fromisoformat(NOW).astimezone(ft.TZ)
         files = {"personal": os.path.join(FIX, "personal.ics"), "second": os.path.join(FIX, "second.ics")}
-        self.ev = ft.gather_calendar(files, FIX, now)
+        self.ev = ft.gather_calendar(files, FIX, now, {})
         self.titles = [e["summary"] for e in self.ev]
 
     def test_window_and_recurrence(self):
@@ -132,15 +132,141 @@ class Run(unittest.TestCase):
 
 
 class Env(unittest.TestCase):
+    def write(self, text, mode=0o600):
+        fh = tempfile.NamedTemporaryFile("w", delete=False)
+        fh.write(text)
+        fh.close()
+        os.chmod(fh.name, mode)
+        self.addCleanup(os.unlink, fh.name)
+        return fh.name
+
     def test_env_must_be_600(self):
-        with tempfile.NamedTemporaryFile("w", delete=False) as fh:
-            fh.write("NERV_READER_KEY=x\n")
-        os.chmod(fh.name, 0o644)
+        good = "TASK_BRIDGE_URL=https://example.invalid/b\nNERV_READER_KEY=x\nICAL_A=https://example.invalid/a.ics\n"
         with self.assertRaises(ft.StageError):
-            ft.read_env(fh.name)
-        os.chmod(fh.name, 0o600)
-        self.assertEqual(ft.read_env(fh.name)["NERV_READER_KEY"], "x")
-        os.unlink(fh.name)
+            ft.read_env(self.write(good, 0o644))
+        self.assertEqual(ft.read_env(self.write(good))["NERV_READER_KEY"], "x")
+
+    def test_env_requires_bridge_and_calendar(self):
+        with self.assertRaises(ft.StageError):
+            ft.read_env(self.write("NERV_READER_KEY=x\nICAL_A=u\n"))
+        with self.assertRaises(ft.StageError):
+            ft.read_env(self.write("TASK_BRIDGE_URL=u\nNERV_READER_KEY=x\n"))
+
+
+class Fixes(unittest.TestCase):
+    """Regression tests for the PR #83 review findings."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.state = os.path.join(self.tmp, "state", "state.json")
+
+    def tearDown(self):
+        os.environ.pop("FOLLOWTHROUGH_FAKE_MODEL", None)
+
+    def run_main(self, model, now=NOW):
+        os.environ["FOLLOWTHROUGH_FAKE_MODEL"] = model
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            code = ft.main(["--fixtures", FIX, "--state", self.state, "--now", now])
+        return code, buf.getvalue()
+
+    def load(self):
+        with open(self.state) as fh:
+            return json.load(fh)
+
+    def test_1_quiet_run_does_not_mark_close_offered(self):
+        code, out = self.run_main(model_file(self.tmp, send=False, title="", body="", first_move="",
+                                             items=[], close_these=["T-9002"]))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.load()["closed_offered"], [])
+
+    def test_1b_close_offer_only_once(self):
+        self.run_main(model_file(self.tmp))
+        self.assertEqual(self.load()["closed_offered"], ["T-9002"])
+        code, out = self.run_main(model_file(self.tmp, items=[], body="Different text entirely."))
+        # T-9002 already offered: dropped from close_these; calendar-only push goes out once
+        self.assertEqual(self.load()["closed_offered"], ["T-9002"])
+
+    def test_2_weekly_failure_does_not_fail_run_or_repush(self):
+        real = ft.deliver
+        def flaky(env, title, body, tag, dry):
+            if tag == "magi-followthrough-weekly":
+                raise ft.StageError("deliver", "boom")
+            return real(env, title, body, tag, dry)
+        ft.deliver = flaky
+        try:
+            code, out = self.run_main(model_file(self.tmp), now="2026-12-13T12:00:00-05:00")
+        finally:
+            ft.deliver = real
+        self.assertEqual(code, 0)
+        self.assertIn("T-9001", self.load()["sent"], "state saved before the weekly line")
+
+    def test_3_code_guard_suppresses_unchanged_repeat(self):
+        m = model_file(self.tmp, items=[{"key": "T-9003", "class": "decision", "why": "x"}], close_these=[])
+        code1, out1 = self.run_main(m)
+        code2, out2 = self.run_main(m, now="2026-12-08T13:00:00-05:00")
+        self.assertIn("dry-run push", out1)
+        self.assertNotIn("dry-run push", out2, "model said send, code held it back as a repeat")
+        self.assertEqual(self.load()["weeks"]["2026-W50"].get("suppressed"), 1)
+
+    def test_3b_calendar_only_push_not_repeated(self):
+        m = model_file(self.tmp, items=[], close_these=[], body="Flight tomorrow evening; pack tonight.")
+        _, out1 = self.run_main(m)
+        _, out2 = self.run_main(m, now="2026-12-08T13:00:00-05:00")
+        self.assertIn("dry-run push", out1)
+        self.assertNotIn("dry-run push", out2)
+
+    def test_3c_escalation_day_allows_resend(self):
+        m = model_file(self.tmp, items=[{"key": "T-9004", "class": "obligation", "why": "due"}], close_these=[])
+        self.run_main(m)                                            # Dec 8, due Dec 9
+        _, out = self.run_main(m, now="2026-12-09T12:00:00-05:00")  # due today
+        self.assertIn("dry-run push", out)
+
+    def test_4_safety_blocks_secrets_urls_tokens(self):
+        env = {"NERV_READER_KEY": "sekrit-key-value-123"}
+        for bad in ("your key is sekrit-key-value-123", "see https://calendar.google.com/x",
+                    "token AbCdEfGhIjKlMnOpQrStUvWxYz0123456789", "file private.ics"):
+            with self.assertRaises(ft.StageError, msg=bad):
+                ft.safety_check(["title", bad], env)
+        ft.safety_check(["Pay the bill", "Call billing at the number on the statement."], env)
+        code, _ = self.run_main(model_file(self.tmp, body="Open https://evil.example now"))
+        self.assertEqual(code, 3)
+
+    def test_6_failure_notice_once_per_streak_any_stage(self):
+        bad = model_file(self.tmp)
+        with open(bad, "w") as fh:
+            json.dump({"send": True}, fh)
+        outs = [self.run_main(bad)[1] for _ in range(3)]
+        self.assertNotIn("failed", outs[0])
+        self.assertIn("MAGI Follow-Through failed", outs[1])
+        self.assertNotIn("MAGI Follow-Through failed", outs[2], "one notice per failure streak")
+        self.run_main(model_file(self.tmp))
+        self.assertFalse(self.load()["failure_notified"], "a success resets the streak")
+
+    def test_8_ical_month_end_until_and_unsupported(self):
+        w0 = dt.datetime(2026, 1, 1, tzinfo=ft.TZ)
+        w1 = dt.datetime(2026, 6, 1, tzinfo=ft.TZ)
+        stats = {}
+        start = dt.datetime(2026, 1, 31, 9, tzinfo=ft.TZ)
+        occ = ft.expand({"start": start, "rrule": "FREQ=MONTHLY"}, w1, stats)
+        self.assertEqual([o.month for o in occ], [1, 3, 5], "skips months without a 31st, keeps going")
+        day = dt.date(2026, 3, 1)
+        occ = ft.expand({"start": dt.datetime(2026, 3, 1, 18, tzinfo=ft.TZ), "rrule": "FREQ=DAILY;UNTIL=20260303"},
+                        w1, stats)
+        self.assertEqual(len(occ), 3, "date-only UNTIL includes its whole day")
+        occ = ft.expand({"start": start, "rrule": "FREQ=MONTHLY;BYDAY=1MO"}, w1, stats)
+        self.assertEqual(occ, [start])
+        self.assertEqual(stats.get("unsupported_rules"), 1)
+
+    def test_9_compose_body_cuts_cleanly(self):
+        body = "First sentence here. " * 20
+        out = ft.compose_body(body.strip(), "Do the thing.", limit=120)
+        self.assertLessEqual(len(out), 120)
+        self.assertTrue(out.endswith(".") or out.endswith("…"))
+
+    def test_9b_non_string_fields_rejected(self):
+        code, _ = self.run_main(model_file(self.tmp, title=["x"]))
+        self.assertEqual(code, 3)
 
 
 if __name__ == "__main__":

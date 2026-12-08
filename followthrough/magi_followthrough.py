@@ -4,13 +4,13 @@
 Reads open life tasks (read-only nerv_reader bridge key) and the next days of
 Calendar (private iCal feeds), asks Codex (ChatGPT plan, `codex exec`, read-only
 sandbox, no tools needed) for at most one useful push, and sends it to the
-owner's phone through CASPER. Quiet by default; never repeats an unchanged item;
-never writes tasks or Calendar.
+owner's phone through CASPER. Quiet by default; never repeats an unchanged item
+(enforced in code, not only in the prompt); never writes tasks or Calendar.
 
 All network traffic is outbound. Secrets come from a mode-600 env file and are
 never logged. The log holds counts and stages only, never task or event text.
 
-Exit codes: 0 ok (sent or quiet), 3 failure (nothing sent for this run).
+Exit codes: 0 ok (sent, quiet or suppressed), 3 failure (nothing sent for this run).
 """
 from __future__ import annotations
 
@@ -23,19 +23,23 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
 
 TZ = ZoneInfo("America/New_York")
 HERE = os.path.dirname(os.path.abspath(__file__))
-BRIDGE_URL = "https://nkjdetckflbtnezteewr.supabase.co/functions/v1/magi-discovery-production-bridge"
 DEFAULT_ENV = os.path.expanduser("~/.config/magi-followthrough/env")
 DEFAULT_STATE = os.path.expanduser("~/.local/state/magi-followthrough/state.json")
 CALENDAR_DAYS = 3
 TEXT_LIMIT = 600
 HTTP_TIMEOUT = 30
 MODEL_TIMEOUT = 600
+NETWORK_WAIT_S = 300          # boot-time catch-up runs may start before the network is up
+ESCALATION_DAYS = {0, 1, 3, 7}  # due today, or overdue by exactly 1, 3 or 7 days
+TOKENISH = re.compile(r"[A-Za-z0-9_\-+/=]{32,}")
+URLISH = re.compile(r"https?://|\b[\w-]+\.(?:ics|json|env)\b", re.I)
 
 
 class StageError(Exception):
@@ -59,6 +63,11 @@ def read_env(path: str) -> dict:
                 continue
             k, v = line.split("=", 1)
             env[k.strip()] = v.strip()
+    for req in ("TASK_BRIDGE_URL", "NERV_READER_KEY"):
+        if not env.get(req):
+            raise StageError("config", f"{req} missing from env file")
+    if not any(k.startswith("ICAL_") and v for k, v in env.items()):
+        raise StageError("config", "no ICAL_* calendar feeds in env file")
     return env
 
 
@@ -71,6 +80,8 @@ def load_state(path: str) -> dict:
     st.setdefault("sent", {})
     st.setdefault("closed_offered", [])
     st.setdefault("consecutive_failures", 0)
+    st.setdefault("failure_notified", False)
+    st.setdefault("last_body_hash", "")
     st.setdefault("weeks", {})
     return st
 
@@ -106,6 +117,34 @@ def http_get(url: str) -> bytes:
         return r.read()
 
 
+def wait_for_network(url: str, budget_s: int = NETWORK_WAIT_S) -> None:
+    """A Persistent=true catch-up run can start before the network is up (user units
+    cannot order against network-online.target). Retry a cheap request with backoff."""
+    deadline, delay = time.monotonic() + budget_s, 5
+    while True:
+        try:
+            urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=10)
+            return
+        except urllib.error.HTTPError:
+            return  # any HTTP answer means the network is up
+        except Exception:  # noqa: BLE001
+            if time.monotonic() > deadline:
+                raise StageError("network", "network not reachable") from None
+            time.sleep(delay)
+            delay = min(delay * 2, 60)
+
+
+def hc_ping(env: dict, suffix: str = "") -> None:
+    """Optional Healthchecks.io dead-man ping (HC_PING_URL in the env file). Best effort."""
+    url = env.get("HC_PING_URL")
+    if not url:
+        return
+    try:
+        urllib.request.urlopen(urllib.request.Request(url + suffix), timeout=10)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 # ---------------------------------------------------------------- tasks
 
 def clip(v):
@@ -119,12 +158,11 @@ def fingerprint(task: dict) -> str:
     return hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def fetch_tasks(key: str) -> list[dict]:
+def fetch_tasks(url: str, key: str) -> list[dict]:
     tasks = []
     for kind in ("action", "dated"):
-        code, body = http_post(BRIDGE_URL,
-                               {"operation": "list_tasks",
-                                "arguments": {"kind": kind, "status": "open", "limit": 200}},
+        code, body = http_post(url, {"operation": "list_tasks",
+                                     "arguments": {"kind": kind, "status": "open", "limit": 200}},
                                {"x-magi-nerv-key": key})
         if code != 200:
             raise StageError("tasks", f"list_tasks {kind} HTTP {code}")
@@ -149,6 +187,14 @@ def shape_tasks(raw: list[dict]) -> list[dict]:
         shaped["fingerprint"] = fingerprint(t)
         out.append(shaped)
     return out
+
+
+def days_overdue(task: dict, today: dt.date):
+    try:
+        due = dt.date.fromisoformat(str(task.get("due_date"))[:10])
+    except ValueError:
+        return None
+    return (today - due).days
 
 
 # ---------------------------------------------------------------- calendar (iCal)
@@ -187,7 +233,7 @@ def parse_when(value: str, params: dict):
     tz = params.get("TZID")
     try:
         zone = ZoneInfo(tz) if tz else TZ
-    except Exception:
+    except Exception:  # noqa: BLE001
         zone = TZ
     return naive.replace(tzinfo=zone).astimezone(TZ)
 
@@ -198,68 +244,70 @@ def as_dt(v) -> dt.datetime:
     return dt.datetime(v.year, v.month, v.day, tzinfo=TZ)
 
 
-def add_months(d, n: int):
-    y, m = divmod(d.month - 1 + n, 12)
+def shift_months(start, months: int):
+    """start + months, or None if that day does not exist in the target month (e.g. 31st, Feb 29)."""
+    y, m = divmod(start.month - 1 + months, 12)
     try:
-        return d.replace(year=d.year + y, month=m + 1)
+        return start.replace(year=start.year + y, month=m + 1)
     except ValueError:
         return None
 
 
 WEEKDAYS = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
+SUPPORTED_PARTS = {"FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY", "WKST"}
 
 
-def expand(ev: dict, w0: dt.datetime, w1: dt.datetime) -> list:
+def expand(ev: dict, w1: dt.datetime, stats: dict) -> list:
+    """Occurrences from DTSTART up to w1. Supports DAILY/WEEKLY(+BYDAY)/MONTHLY/YEARLY with
+    INTERVAL, COUNT, UNTIL. Anything else is counted as unsupported and yields DTSTART only."""
     start = ev["start"]
     rule = ev.get("rrule")
     if not rule:
         return [start]
     r = dict(p.split("=", 1) for p in rule.split(";") if "=" in p)
     freq = r.get("FREQ", "")
+    unsupported = (set(r) - SUPPORTED_PARTS) or freq not in {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"} \
+        or ("BYDAY" in r and freq != "WEEKLY")
+    if unsupported:
+        stats["unsupported_rules"] = stats.get("unsupported_rules", 0) + 1
+        return [start]
     interval = max(1, int(r.get("INTERVAL", "1") or 1))
     count = int(r["COUNT"]) if "COUNT" in r else None
     until = None
     if "UNTIL" in r:
         try:
-            until = as_dt(parse_when(r["UNTIL"], {}))
+            u = parse_when(r["UNTIL"], {})
+            # a date-only UNTIL includes that whole day
+            until = as_dt(u) + dt.timedelta(days=1) - dt.timedelta(microseconds=1) \
+                if not isinstance(u, dt.datetime) else u
         except ValueError:
             until = None
-    byday = [WEEKDAYS[d[-2:]] for d in r.get("BYDAY", "").split(",") if d[-2:] in WEEKDAYS]
-    out, n, cur, i = [], 0, start, 0
-    while i < 20000:
-        i += 1
-        cands = [cur]
-        if freq == "WEEKLY" and byday:
-            base = cur - dt.timedelta(days=cur.weekday())
-            cands = sorted(base + dt.timedelta(days=d) for d in byday)
-            cands = [c for c in cands if as_dt(c) >= as_dt(start)]
-        for c in cands:
-            if until and as_dt(c) > until:
-                return out
-            if count is not None and n >= count:
+    byday = sorted(WEEKDAYS[d[-2:]] for d in r.get("BYDAY", "").split(",") if d[-2:] in WEEKDAYS)
+
+    def nth(k: int):
+        if freq == "DAILY":
+            return [start + dt.timedelta(days=k * interval)]
+        if freq == "WEEKLY":
+            week0 = start + dt.timedelta(weeks=k * interval)
+            if not byday:
+                return [week0]
+            base = week0 - dt.timedelta(days=week0.weekday())
+            return [c for c in (base + dt.timedelta(days=d) for d in byday) if as_dt(c) >= as_dt(start)]
+        months = k * interval * (12 if freq == "YEARLY" else 1)
+        c = shift_months(start, months)
+        return [c] if c is not None else []  # skip months without that day, keep going
+
+    out, n = [], 0
+    for k in range(20000):
+        for c in nth(k):
+            if (until and as_dt(c) > until) or (count is not None and n >= count) or as_dt(c) >= w1:
                 return out
             n += 1
-            if as_dt(c) >= w1:
-                return out
             out.append(c)
-        if freq == "DAILY":
-            cur = cur + dt.timedelta(days=interval)
-        elif freq == "WEEKLY":
-            cur = cur + dt.timedelta(weeks=interval)
-        elif freq == "MONTHLY":
-            nxt = add_months(cur, interval)
-            cur = nxt if nxt else add_months(cur, interval * 2)
-        elif freq == "YEARLY":
-            nxt = add_months(cur, 12 * interval)
-            cur = nxt if nxt else add_months(cur, 24 * interval)
-        else:
-            return out
-        if cur is None:
-            return out
     return out
 
 
-def parse_ics(text: str, source: str, w0: dt.datetime, w1: dt.datetime) -> list[dict]:
+def parse_ics(text: str, source: str, w0: dt.datetime, w1: dt.datetime, stats: dict) -> list[dict]:
     masters, overrides, ev = [], [], None
     for line in unfold(text):
         if line == "BEGIN:VEVENT":
@@ -294,21 +342,18 @@ def parse_ics(text: str, source: str, w0: dt.datetime, w1: dt.datetime) -> list[
             elif name == "STATUS":
                 ev["status"] = value.upper()
         except ValueError:
+            stats["bad_dates"] = stats.get("bad_dates", 0) + 1
             continue
     moved = {}
     for o in overrides:
         moved.setdefault(o.get("uid"), set()).add(o["recurrence_id"])
     out = []
     for e in masters + overrides:
-        skip = e["exdates"] | moved.get(e.get("uid"), set()) if "recurrence_id" not in e else set()
-        for occ in expand(e, w0, w1):
+        skip = set() if "recurrence_id" in e else (e["exdates"] | moved.get(e.get("uid"), set()))
+        length = (as_dt(e["end"]) - as_dt(e["start"])) if "end" in e else dt.timedelta(0)
+        for occ in expand(e, w1, stats):
             o = as_dt(occ)
-            if o in skip:
-                continue
-            end = as_dt(e["end"]) if "end" in e else o
-            if "end" in e and occ != e["start"]:
-                end = o + (as_dt(e["end"]) - as_dt(e["start"]))
-            if end <= w0 and o < w0 or o >= w1:
+            if o in skip or o >= w1 or o + length <= w0 and o < w0:
                 continue
             out.append({
                 "when": occ.isoformat() if isinstance(occ, dt.datetime) else occ.isoformat() + " (all day)",
@@ -319,7 +364,7 @@ def parse_ics(text: str, source: str, w0: dt.datetime, w1: dt.datetime) -> list[
     return out
 
 
-def gather_calendar(urls: dict, fixtures: str | None, now: dt.datetime) -> list[dict]:
+def gather_calendar(urls: dict, fixtures: str | None, now: dt.datetime, stats: dict) -> list[dict]:
     w0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
     w1 = w0 + dt.timedelta(days=CALENDAR_DAYS + 1)
     events = []
@@ -332,7 +377,7 @@ def gather_calendar(urls: dict, fixtures: str | None, now: dt.datetime) -> list[
                 text = http_get(url).decode("utf-8", "replace")
             except Exception as e:  # noqa: BLE001
                 raise StageError("calendar", f"{name} fetch failed: {type(e).__name__}") from None
-        events.extend(parse_ics(text, name, w0, w1))
+        events.extend(parse_ics(text, name, w0, w1, stats))
     seen, uniq = set(), []
     for e in sorted(events, key=lambda e: e["when"]):
         k = (e["when"], e["summary"].strip().lower())
@@ -354,8 +399,10 @@ def run_model(prompt: str, codex: str) -> dict:
         cmd = [codex, "exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
                "--ignore-rules", "--color", "never", "-C", tmp,
                "--output-schema", os.path.join(HERE, "output.schema.json"), "-o", out, "-"]
+        child_env = {k: v for k, v in os.environ.items() if k in ("HOME", "PATH", "LANG", "CODEX_HOME", "TZ")}
         try:
-            p = subprocess.run(cmd, input=prompt, text=True, capture_output=True, timeout=MODEL_TIMEOUT)
+            p = subprocess.run(cmd, input=prompt, text=True, capture_output=True,
+                               timeout=MODEL_TIMEOUT, env=child_env, cwd=tmp)
         except subprocess.TimeoutExpired:
             raise StageError("model", "codex timed out") from None
         if p.returncode != 0 or not os.path.exists(out):
@@ -367,20 +414,69 @@ def run_model(prompt: str, codex: str) -> dict:
                 raise StageError("model", "output was not JSON") from None
 
 
-def validate(result: dict, keys: set[str]) -> dict:
+def validate(result: dict, keys: set[str], already_offered: set[str], stats: dict) -> dict:
     for f in ("send", "title", "body", "first_move", "items", "close_these"):
         if f not in result:
             raise StageError("model", f"missing field {f}")
     if not isinstance(result["send"], bool):
         raise StageError("model", "send not boolean")
-    result["items"] = [i for i in result["items"] if isinstance(i, dict) and i.get("key") in keys][:3]
-    result["close_these"] = [k for k in result["close_these"] if k in keys]
+    for f in ("title", "body", "first_move"):
+        if not isinstance(result[f], str):
+            raise StageError("model", f"{f} not a string")
+    if not isinstance(result["items"], list) or not isinstance(result["close_these"], list):
+        raise StageError("model", "items/close_these not lists")
+    items = [i for i in result["items"] if isinstance(i, dict) and i.get("key") in keys]
+    stats["dropped_keys"] = (len(result["items"]) - len(items)) + \
+        sum(1 for k in result["close_these"] if k not in keys)
+    result["items"] = items[:3]
+    # an expired item is offered once; a quiet run offers nothing
+    result["close_these"] = [k for k in result["close_these"]
+                             if k in keys and k not in already_offered] if result["send"] else []
     if result["send"]:
         if not result["title"].strip() or not result["body"].strip():
             raise StageError("model", "send=true with empty text")
         result["title"] = result["title"][:60]
         result["body"] = result["body"][:450]
     return result
+
+
+def safety_check(texts: list[str], env: dict) -> None:
+    """Calendar invites and task notes are untrusted text the model reads. Refuse to push
+    anything that contains a secret, a URL or a long token, so injected instructions cannot
+    put a credential on the lock screen."""
+    secrets = [v for k, v in env.items() if v and len(v) >= 8 and k not in ("CASPER_PUSH_URL",)]
+    for t in texts:
+        if any(s in t or s[:16] in t for s in secrets):
+            raise StageError("safety", "push text contained a configured secret")
+        if TOKENISH.search(t) or URLISH.search(t):
+            raise StageError("safety", "push text contained a URL or token-like string")
+
+
+def compose_body(body: str, first_move: str, limit: int = 500) -> str:
+    if not first_move or first_move in body:
+        return body
+    full = body + "\nFirst: " + first_move
+    if len(full) <= limit:
+        return full
+    cut = full[:limit]
+    stop = max(cut.rfind(". "), cut.rfind("\n"))
+    return cut[:stop + 1].rstrip() if stop > limit // 2 else cut[:cut.rfind(" ")].rstrip() + "…"
+
+
+def is_repeat(result: dict, tasks_by_key: dict, st: dict, today: dt.date) -> bool:
+    """Deterministic no-repeat guard (rule 4), independent of what the model decided."""
+    if result["close_these"]:
+        return False  # new close offers are news
+    if not result["items"]:
+        body_hash = hashlib.sha256(result["body"].encode()).hexdigest()[:16]
+        return body_hash == st.get("last_body_hash")
+    for i in result["items"]:
+        t = tasks_by_key[i["key"]]
+        if st["sent"].get(i["key"]) != t["fingerprint"]:
+            return False  # new or changed
+        if days_overdue(t, today) in ESCALATION_DAYS:
+            return False  # due today or a gentle escalation step
+    return True
 
 
 # ---------------------------------------------------------------- delivery
@@ -409,7 +505,7 @@ def week_key(now: dt.datetime) -> str:
 def bump(st: dict, now: dt.datetime, field: str) -> None:
     wk = st["weeks"].setdefault(week_key(now), {"runs": 0, "sent": 0, "quiet": 0, "failed": 0})
     wk["runs"] += 1
-    wk[field] += 1
+    wk[field] = wk.get(field, 0) + 1
     for k in sorted(st["weeks"])[:-8]:
         del st["weeks"][k]
 
@@ -428,6 +524,22 @@ def build_prompt(tasks: list[dict], events: list[dict], st: dict, now: dt.dateti
     return base + "\n\nINPUT:\n```json\n" + json.dumps(payload, indent=1, default=str) + "\n```\n"
 
 
+def weekly_line(st: dict, env: dict, now: dt.datetime, dry: bool, state_path: str) -> None:
+    """Best effort: a failure here never fails the run or causes a re-push."""
+    if now.weekday() != 6 or st.get("weekly_sent") == week_key(now):
+        return
+    wk = st["weeks"].get(week_key(now), {})
+    try:
+        deliver(env, "MAGI Follow-Through this week",
+                f"{wk.get('runs', 0)} runs: {wk.get('sent', 0)} sent, {wk.get('quiet', 0)} quiet, "
+                f"{wk.get('suppressed', 0)} held back as repeats, {wk.get('failed', 0)} failed.",
+                "magi-followthrough-weekly", dry)
+        st["weekly_sent"] = week_key(now)
+        save_state(state_path, st)
+    except Exception as e:  # noqa: BLE001
+        log_line(state_path, f"WARN weekly line not delivered ({type(e).__name__})")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--env", default=DEFAULT_ENV)
@@ -439,64 +551,72 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
 
     now = dt.datetime.fromisoformat(a.now).astimezone(TZ) if a.now else dt.datetime.now(TZ)
+    dry = a.dry_run or bool(a.fixtures)
     st = load_state(a.state)
-    env = {}
+    env, stats = {}, {}
     stage = "config"
     try:
         if a.fixtures:
-            env = {"CASPER_PUSH_URL": ""}
             with open(os.path.join(a.fixtures, "tasks.json"), encoding="utf-8") as fh:
                 raw = json.load(fh)
             ical = {os.path.splitext(f)[0]: os.path.join(a.fixtures, f)
                     for f in sorted(os.listdir(a.fixtures)) if f.endswith(".ics")}
         else:
             env = read_env(a.env)
+            stage = "network"
+            wait_for_network(env["TASK_BRIDGE_URL"])
             stage = "tasks"
-            raw = fetch_tasks(env["NERV_READER_KEY"])
+            raw = fetch_tasks(env["TASK_BRIDGE_URL"], env["NERV_READER_KEY"])
             ical = {k[len("ICAL_"):].lower(): v for k, v in env.items() if k.startswith("ICAL_")}
         stage = "calendar"
-        events = gather_calendar(ical, a.fixtures, now)
+        events = gather_calendar(ical, a.fixtures, now, stats)
         tasks = shape_tasks(raw)
+        by_key = {t["key"]: t for t in tasks}
         stage = "model"
-        result = validate(run_model(build_prompt(tasks, events, st, now), a.codex), {t["key"] for t in tasks})
-        stage = "deliver"
-        if result["send"]:
-            body = result["body"]
-            if result["first_move"] and result["first_move"] not in body:
-                body = (body + "\nFirst: " + result["first_move"])[:500]
-            deliver(env, result["title"], body, "magi-followthrough", a.dry_run or bool(a.fixtures))
-        fp = {t["key"]: t["fingerprint"] for t in tasks}
-        if result["send"]:
+        result = validate(run_model(build_prompt(tasks, events, st, now), a.codex),
+                          set(by_key), set(st["closed_offered"]), stats)
+        outcome = "quiet"
+        if result["send"] and is_repeat(result, by_key, st, now.date()):
+            outcome = "suppressed"
+        elif result["send"]:
+            stage = "safety"
+            body = compose_body(result["body"], result["first_move"])
+            safety_check([result["title"], body], env)
+            stage = "deliver"
+            deliver(env, result["title"], body, "magi-followthrough", dry)
+            outcome = "sent"
             for i in result["items"]:
-                st["sent"][i["key"]] = fp[i["key"]]
-        st["closed_offered"] = sorted(set(st["closed_offered"]) | set(result["close_these"]))
-        live = set(fp)
-        st["sent"] = {k: v for k, v in st["sent"].items() if k in live}
-        st["closed_offered"] = [k for k in st["closed_offered"] if k in live]
+                st["sent"][i["key"]] = by_key[i["key"]]["fingerprint"]
+            st["closed_offered"] = sorted(set(st["closed_offered"]) | set(result["close_these"]))
+            st["last_body_hash"] = hashlib.sha256(result["body"].encode()).hexdigest()[:16]
+        st["sent"] = {k: v for k, v in st["sent"].items() if k in by_key}
+        st["closed_offered"] = [k for k in st["closed_offered"] if k in by_key]
         st["consecutive_failures"] = 0
-        bump(st, now, "sent" if result["send"] else "quiet")
-        if now.weekday() == 6 and st.get("weekly_sent") != week_key(now):
-            wk = st["weeks"][week_key(now)]
-            deliver(env, "MAGI Follow-Through this week",
-                    f"{wk['runs']} runs: {wk['sent']} sent, {wk['quiet']} quiet, {wk['failed']} failed.",
-                    "magi-followthrough-weekly", a.dry_run or bool(a.fixtures))
-            st["weekly_sent"] = week_key(now)
-        save_state(a.state, st)
-        log_line(a.state, f"ok tasks={len(tasks)} events={len(events)} send={result['send']} "
-                          f"items={len(result['items'])} close={len(result['close_these'])}")
+        st["failure_notified"] = False
+        bump(st, now, outcome)
+        save_state(a.state, st)  # persist before anything optional can fail
+        log_line(a.state, f"ok outcome={outcome} tasks={len(tasks)} events={len(events)} "
+                          f"items={len(result['items'])} close={len(result['close_these'])} "
+                          f"dropped_keys={stats.get('dropped_keys', 0)} "
+                          f"unsupported_rules={stats.get('unsupported_rules', 0)} "
+                          f"bad_dates={stats.get('bad_dates', 0)}")
+        hc_ping(env)
+        weekly_line(st, env, now, dry, a.state)
         return 0
     except Exception as e:  # noqa: BLE001
         failed_stage = e.stage if isinstance(e, StageError) else stage
         st["consecutive_failures"] = st.get("consecutive_failures", 0) + 1
         bump(st, now, "failed")
         log_line(a.state, f"FAIL stage={failed_stage} type={type(e).__name__} n={st['consecutive_failures']}")
-        if st["consecutive_failures"] == 2 and failed_stage != "deliver":
+        hc_ping(env, "/fail")
+        if st["consecutive_failures"] >= 2 and not st.get("failure_notified"):
             try:
                 deliver(env, "MAGI Follow-Through failed",
-                        f"Two runs in a row failed at: {failed_stage}. Nothing was sent or changed.",
-                        "magi-followthrough-failure", a.dry_run or bool(a.fixtures))
+                        f"{st['consecutive_failures']} runs in a row failed, last at: {failed_stage}. "
+                        "Nothing was sent or changed.", "magi-followthrough-failure", dry)
+                st["failure_notified"] = True
             except Exception:  # noqa: BLE001
-                log_line(a.state, "FAIL failure-notice could not be delivered")
+                log_line(a.state, "FAIL failure notice could not be delivered (will retry next run)")
         save_state(a.state, st)
         print(f"follow-through failed at {failed_stage}", file=sys.stderr)
         return 3

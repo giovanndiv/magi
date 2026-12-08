@@ -17,13 +17,24 @@ All traffic is outbound; nerv exposes nothing (AT-Field unchanged). The job neve
 
 - Classify each open item: **obligation** (still actionable when overdue), **expired** (window passed: offered once under "close these", never reminded), **decision** (ask the one decision).
 - At most 3 items, each with a prepared next step; one first move.
-- **No repeats:** an item whose content fingerprint is unchanged since it was last pushed is skipped, except gentle escalation at 1, 3 and 7 days overdue.
+- **No repeats, enforced in code:** a push whose items all have unchanged fingerprints since they were last pushed is held back (counted as "suppressed"), except on the due date or at 1, 3 and 7 days overdue. A calendar-only push with an identical body is never repeated. An expired item is offered to close once, and only on a run that actually sends.
 - **Quiet by default:** nothing new means no push.
 - No MAGI build/housekeeping items. Calendar items mentioned only when they change what to do today or tomorrow.
 
 ## Failure and health
 
-- A failed run sends nothing and logs the stage. The second consecutive failure sends one short "failed at <stage>" push. A quiet day is not a failure.
+- A failed run sends nothing and logs the stage. The second consecutive failure (at any stage) sends one short "failed at <stage>" push, once per failure streak; a success resets it. A quiet day is not a failure.
+- State is saved right after the main push; the Sunday line is best effort and can never cause a re-push.
+- Optional dead-man switch: if the env file has `HC_PING_URL` (Vaultwarden item "Healthchecks nerv-followthrough", field `ping_url`), every run pings it, and failures ping `/fail`.
+- Network: the script waits up to 5 minutes for the network (user units cannot order against network-online.target, and a `Persistent=true` catch-up can run right after boot). No systemd `Restart=`: a retry could double-push.
+
+## Safety
+
+Calendar invites and task notes are untrusted text that the model reads. Codex runs with a scrubbed environment in an empty temp directory, with no tools needed. Before delivery, the push is refused if it contains any configured secret, a URL or a long token-like string, so injected text cannot put a credential on the lock screen.
+
+## Calendar support
+
+Recurring events: DAILY, WEEKLY (with BYDAY), MONTHLY and YEARLY with INTERVAL, COUNT and UNTIL, plus EXDATE and moved instances (RECURRENCE-ID). Months without the start day (the 31st, Feb 29) are skipped, not ended. Other rules (for example "first Monday of the month") show their first date only and are counted as `unsupported_rules` in the log.
 - Sundays add one line: runs, sent, quiet, failed this week, so silence can be trusted.
 - State and log: `~/.local/state/magi-followthrough/` (mode 700/600). The log holds counts and stages, never task or event text.
 
@@ -33,9 +44,12 @@ All traffic is outbound; nerv exposes nothing (AT-Field unchanged). The job neve
 
 | Env | Vaultwarden item / field |
 |---|---|
-| `NERV_READER_KEY` | "nerv_reader task key" / `key` |
+| `TASK_BRIDGE_URL`, `NERV_READER_KEY` | "nerv_reader task key" / `bridge_url`, `key` (the project address stays out of this public repo) |
 | `ICAL_JDIVALENT`, `ICAL_JOHNDIVALENTIN` | "Google Calendar" / `ical_*` |
 | `CASPER_PUSH_URL`, `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET` | "CASPER push service token (nerv)" / `client_id`, `client_secret` |
+| `HC_PING_URL` (optional) | "Healthchecks nerv-followthrough" / `ping_url` |
+
+`setup-secrets.sh` fails rather than writing a half-useful file: no calendar fields, a missing key, or duplicate item names stop it, and it never leaves a temp file behind.
 
 ## Data exposure
 

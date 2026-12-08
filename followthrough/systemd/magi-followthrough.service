@@ -1,12 +1,15 @@
 # systemd user unit (gendo): ~/.config/systemd/user/magi-followthrough.service
 # Read-only MAGI Daily Follow-Through: open life tasks + Calendar -> Codex -> one CASPER push or nothing.
-# Exit 3 = failed run (nothing sent; second consecutive failure sends one failure notice).
+# Exit 3 = failed run (nothing sent). The script waits up to 5 min for the network itself, because a
+# user unit cannot order against the system's network-online.target (e.g. a Persistent=true catch-up
+# run right after boot). No Restart=: a retry would re-run the model and could double-push; the next
+# day's run, the failure notice and the optional Healthchecks.io ping cover failures instead.
 [Unit]
 Description=MAGI Daily Follow-Through (read-only briefing push)
-After=network-online.target
 
 [Service]
 Type=oneshot
-TimeoutStartSec=900
+TimeoutStartSec=1200
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/usr/bin/python3 -I %h/magi/followthrough/magi_followthrough.py --env %h/.config/magi-followthrough/env
 Nice=10
