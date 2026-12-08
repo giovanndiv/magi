@@ -122,8 +122,12 @@ claude_rc_enabled: true
 
 # gendo's crontab, exact live jobs. Values are !unsafe so the Go template in
 # the 04:00 job ({{.State.Health.Status}}) is not parsed as Jinja.
-# The 03:17 job runs ~/bin/magi-local-backup.sh, which is not managed here
-# (restic repo password lives in ~/.config/restic-magi-pass and Vaultwarden).
+# The 03:17 cron line IS managed here; the script it runs,
+# ~/bin/magi-local-backup.sh, is not (restic repo password lives in
+# ~/.config/restic-magi-pass and Vaultwarden). The line is wrapped by
+# ~/magi/alerting/hc-run.sh, which pings Healthchecks.io check "restic-local"
+# (start + exit code); see alerting/README.md. The live crontab line must match
+# this rendered line byte-for-byte.
 gendo_cron_jobs:
   - name: pt-metrics hourly
     minute: "0"
@@ -138,7 +142,7 @@ gendo_cron_jobs:
   - name: restic local backup
     minute: "17"
     hour: "3"
-    job: !unsafe /home/gendo/bin/magi-local-backup.sh >> /home/gendo/backups/restic-magi.log 2>&1
+    job: !unsafe /home/gendo/magi/alerting/hc-run.sh restic-local /home/gendo/bin/magi-local-backup.sh >> /home/gendo/backups/restic-magi.log 2>&1
   - name: vpn daily restart
     minute: "0"
     hour: "4"

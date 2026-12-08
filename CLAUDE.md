@@ -175,6 +175,7 @@ The main `docker-compose.yml` defines core services. Optional services live in s
 - `vaultwarden/docker-compose.yml`
 - `privoxy/docker-compose.yml`
 - `paperless/docker-compose.yml`
+- `ntfy/docker-compose.yml` (profile `ntfy`; alerting, see below)
 
 Each subdirectory also has its own `README.md` with service-specific notes.
 
@@ -293,6 +294,13 @@ Rules that must hold:
 - **Vaultwarden offsite:** `vaultwarden-backup` uploads a daily encrypted zip to Google Drive. The zip includes the db and the whole `vw-data` (including `rsa_key.pem`). Restore per `vaultwarden/README.md`.
 - **Recovery secrets** (zip password, `bw` service password, Vaultwarden master password, restic password) are kept off-server in owner-held copies. Source item: "nerv recovery secrets" in Vaultwarden `services`. The AirVPN WireGuard keys (`.env` `AIRVPN_*`; "AirVPN nerv-vpn-exit" in `services` for vpn-exit) are not recovery secrets: if lost, generate new ones in the AirVPN Client Area (Devices, Config Generator).
 - **Still pending:** offsite backup of `~/magi` (D-2). The rclone shared Google client_id is retiring; switch to the owner's own client_id (see backlog).
+
+### Alerting (ntfy + Healthchecks.io)
+
+- **Status:** in the repo, not deployed until the owner steps in `alerting/README.md` are done (accounts, tokens, crontab, timer).
+- **ntfy** (`ntfy/`, profile `ntfy`, `at-field-admin`) is the only push channel. Containers publish to `http://ntfy:80/nerv-alerts`; host processes use `https://ntfy.geo-front.net`. Apps and scripts get the write-only publisher token; only the phone gets the owner token. Config is `ntfy/server.yml` (mode 600, gitignored).
+- **Healthchecks.io** (hosted) is the dead-man switch: `hb-nerv` (5-min heartbeat), `restic-local` (via `alerting/hc-run.sh` on the 03:17 cron), `vw-backup` (vaultwarden-backup `PING_URL_WHEN_*`). Pings use the project ping key plus slug; the key lives only in Vaultwarden and mode-600 files, never argv.
+- **`alerting/nerv_alert.py`** (gendo systemd user timer, 5 min) is read-only: disks and mounts, SMART, containers and restart loops, both Gluetun tunnels (real egress from qbittorrent and nerv-vpn-ts, leak check), PT H&R guard, AdGuard and DNS, Traefik and cert, backup freshness. Messages never carry IPs, tracker or torrent names, URLs or secrets. Its live config `alerting/alerting.json` is gitignored and copied from the tracked `alerting/alerting.example.json`; when adding a critical container or tunnel, add it to both.
 
 ### Grab safety (private trackers)
 
