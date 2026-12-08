@@ -1,0 +1,6 @@
+[
+ {"id": "T-9001", "kind": "action", "title": "Pay hospital bill (synthetic)", "status": "open", "due_date": "2026-10-20", "revision": 3, "notes": "Billing number is on the paper statement."},
+ {"id": "T-9002", "kind": "dated", "title": "Film festival screenings (synthetic)", "status": "open", "due_date": "2026-11-10", "due_note": "Festival ran Nov 1-10", "revision": 1},
+ {"id": "T-9003", "kind": "action", "title": "Decide on points escalation (synthetic)", "status": "open", "revision": 2},
+ {"id": "T-9004", "kind": "dated", "title": "Submit benefits form (synthetic)", "status": "open", "due_date": "2026-12-09", "revision": 1}
+]

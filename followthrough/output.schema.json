@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["send", "title", "body", "first_move", "items", "close_these"],
+  "properties": {
+    "send": {"type": "boolean"},
+    "title": {"type": "string", "maxLength": 60},
+    "body": {"type": "string", "maxLength": 450},
+    "first_move": {"type": "string", "maxLength": 160},
+    "items": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "class", "why"],
+        "properties": {
+          "key": {"type": "string"},
+          "class": {"type": "string", "enum": ["obligation", "decision", "expired"]},
+          "why": {"type": "string", "maxLength": 200}
+        }
+      }
+    },
+    "close_these": {"type": "array", "items": {"type": "string"}}
+  }
+}
