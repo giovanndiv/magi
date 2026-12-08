@@ -316,7 +316,7 @@ END:VCALENDAR"""
         code, printed = self.run_main(model_file(self.tmp, title="Today two things " * 6, body=long_body))
         self.assertEqual(code, 0)
         title, body = printed.split("\n", 1)
-        self.assertLessEqual(len(title.replace("[dry-run push] ", "")), 60)
+        self.assertLessEqual(len(title.replace("[dry-run push] ", "")), 40)
         self.assertLessEqual(len(body.strip()), 240)
 
     def test_user_agent_set(self):

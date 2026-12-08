@@ -39,7 +39,7 @@ MODEL_TIMEOUT = 600
 NETWORK_WAIT_S = 300          # boot-time catch-up runs may start before the network is up
 ESCALATION_DAYS = {0, 1, 3, 7}  # due today, or overdue by exactly 1, 3 or 7 days
 USER_AGENT = "magi-followthrough/1.0 (nerv)"  # Cloudflare's bot filter rejects Python-urllib (error 1010)
-TITLE_MAX = 60   # CASPER /api/push/notify accepts titles up to 80
+TITLE_MAX = 40   # lock screen shows ~40 chars of title; CASPER itself accepts up to 80
 BODY_MAX = 240   # CASPER /api/push/notify rejects bodies over 240 characters
 TOKENISH = re.compile(r"[A-Za-z0-9_\-+/=]{32,}")
 URLISH = re.compile(r"https?://|\b[\w-]+\.(?:ics|json|env)\b", re.I)
