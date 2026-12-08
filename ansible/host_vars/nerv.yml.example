@@ -1,0 +1,6 @@
+# Copy to host_vars/nerv.yml (gitignored, mode 600) and fill in.
+# Host vars here override the empty defaults in group_vars/all/vars.yml.
+# Observed on nerv (ansible-core 2.19.11): set inline on the `hosts` line it
+# resolved empty and the firewall assert failed, likely because the host and
+# its group are both named `nerv`. host_vars/ avoids that.
+traefik_nerv_ip: ""   # TRAEFIK_NERV_IP from ~/magi/.env

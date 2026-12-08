@@ -2,6 +2,8 @@
 
 ## Phase 1: Server Bootstrap (Manual, One-Time)
 
+> **Ansible alternative:** steps 1.2 to 1.7 are also automated by the playbook in `ansible/` (see `ansible/README.md`). On a **fresh install**, set `system_dist_upgrade: true` in `ansible/group_vars/all/vars.yml` for the first run so the system role does a full `apt dist-upgrade`, then set it back to `false`. Keep it `false` for any re-run against the running host: a docker-ce upgrade would restart every container at once.
+
 ### 1.1 Debian Install
 - Install Debian Bookworm headless on target machine
 - During install: create user gendo, set root password

@@ -1,23 +1,54 @@
+# /etc/samba/smb.conf - managed by Ansible (MAGI system, nerv)
+#
+# Mirrors the effective settings of live nerv (Debian's packaged defaults plus
+# the [geofront] share), last verified 2026-12-07, so a re-run does not change
+# Samba behaviour. Tightening the Debian defaults ([homes], [printers],
+# usershare guests, unix password sync) is a separate owner decision.
+
 [global]
    workgroup = WORKGROUP
-   server string = nerv
-   server role = standalone server
    log file = /var/log/samba/log.%m
    max log size = 1000
    logging = file
    panic action = /usr/share/samba/panic-action %d
+   server role = standalone server
    obey pam restrictions = yes
-   unix password sync = no
+   unix password sync = yes
    passwd program = /usr/bin/passwd %u
+   passwd chat = *Enter\snew\s*\spassword:* %n\n *Retype\snew\s*\spassword:* %n\n *password\supdated\ssuccessfully* .
    pam password change = yes
    map to guest = bad user
-   usershare allow guests = no
+   usershare allow guests = yes
 
-[geofront]
-   comment = NERV Data (GeoFront)
-   path = {{ data_mount }}
-   valid users = gendo
-   read only = no
+[homes]
+   comment = Home Directories
+   browseable = no
+   read only = yes
+   create mask = 0700
+   directory mask = 0700
+   valid users = %S
+
+[printers]
+   comment = All Printers
+   browseable = no
+   path = /var/tmp
+   printable = yes
+   guest ok = no
+   read only = yes
+   create mask = 0700
+
+[print$]
+   comment = Printer Drivers
+   path = /var/lib/samba/printers
    browseable = yes
-   create mask = 0664
-   directory mask = 0775
+   read only = yes
+   guest ok = no
+
+# NERV data pool, AT-Field only (ufw allows 139/445 on tailscale0 only).
+[geofront]
+   path = {{ data_mount }}
+   browseable = yes
+   writeable = yes
+   valid users = gendo
+   create mask = 0644
+   directory mask = 0755

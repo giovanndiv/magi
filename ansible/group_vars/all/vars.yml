@@ -9,6 +9,9 @@ timezone: America/New_York
 # Physical LAN interface (Intel I219-LM). Used by the exit-node sysctl and the
 # ufw route rule.
 lan_interface: eno1
+# apt dist-upgrade in the system role. Keep false on the running host (see
+# roles/system/tasks/main.yml); set true for a fresh install.
+system_dist_upgrade: false
 
 # Storage
 # Data drives are referenced by filesystem UUID in fstab (block device names
@@ -95,7 +98,7 @@ tailscale_accept_routes: false
 #   at_field_bind_ipv4: defaults to nerv's live `tailscale ip -4`
 #                       (= ATFIELD_BIND_IPV4 in .env)
 #   traefik_nerv_ip:    TRAEFIK_NERV_IP from .env. Set it in the untracked
-#                       `hosts` inventory or the vault; gitleaks rejects
+#                       host_vars/nerv.yml or the vault; gitleaks rejects
 #                       RFC1918 literals in tracked files.
 at_field_ingress_enabled: true
 traefik_nerv_ip: ""

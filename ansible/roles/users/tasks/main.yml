@@ -7,15 +7,19 @@
     append: true
     shell: /bin/bash
     create_home: true
-    password: "{{ vault_gendo_password | password_hash('sha512') }}"
+    # update_password on_create: an existing user's password is never
+    # changed. Without a vault (a re-run against live nerv) it is omitted.
+    password: "{{ (vault_gendo_password | password_hash('sha512')) if vault_gendo_password is defined else omit }}"
     update_password: on_create
 
 - name: Create shinji (standard user)
   ansible.builtin.user:
     name: shinji
     comment: Shinji Ikari
-    groups: []
+    # No `groups:` here. `groups: []` without append strips every
+    # supplementary group; live shinji has Debian's installer defaults
+    # (cdrom, floppy, audio, dip, video, plugdev, users, netdev).
     shell: /bin/bash
     create_home: true
-    password: "{{ vault_shinji_password | password_hash('sha512') }}"
+    password: "{{ (vault_shinji_password | password_hash('sha512')) if vault_shinji_password is defined else omit }}"
     update_password: on_create

@@ -3,11 +3,19 @@
   community.general.timezone:
     name: "{{ timezone }}"
 
-- name: Update apt cache and upgrade packages
+- name: Update apt cache
   ansible.builtin.apt:
     update_cache: true
-    upgrade: dist
     cache_valid_time: 3600
+
+# Off by default: on a running host a dist-upgrade can upgrade docker-ce,
+# which restarts dockerd and every container at once (including vpn without
+# the vpn -> healthy -> qbittorrent sequence). unattended-upgrades covers
+# security updates; do full upgrades by hand in a maintenance window.
+- name: Upgrade all packages (dist-upgrade)
+  ansible.builtin.apt:
+    upgrade: dist
+  when: system_dist_upgrade | bool
 
 - name: Install essential packages
   ansible.builtin.apt:

@@ -84,9 +84,13 @@ be `pfrd` or `mfs`, the mergerfs line uses
 `/etc/systemd/system/docker.service.d/10-wait-for-data.conf`, and the role
 checks `findmnt --verify` plus the live create policy. It does not reboot.
 
-**Set `traefik_nerv_ip`** in `hosts` (the value of `TRAEFIK_NERV_IP` in
-`.env`). The firewall role needs it for the DOCKER-USER rule; it is not in
-tracked vars because gitleaks rejects RFC1918 literals.
+**Set `traefik_nerv_ip`** in `host_vars/nerv.yml` (copy
+`host_vars/nerv.yml.example`; gitignored, mode 600) to the value of
+`TRAEFIK_NERV_IP` in `.env`. The firewall role needs it for the DOCKER-USER
+rule; it is not in tracked vars because gitleaks rejects RFC1918 literals.
+Do not put it inline on the `hosts` line: on nerv it resolved empty there
+(observed with ansible-core 2.19.11, likely because the host and its group
+are both named `nerv`) and the firewall assert failed.
 
 **4. Run the playbook:**
 
@@ -125,10 +129,40 @@ ansible-playbook site.yml --ask-vault-pass --check --diff
 Known first-run differences against the existing host (cosmetic or one-off):
 
 - ufw rules gain comments (live rules were added without them).
-- The `host_services` role refuses to run while gendo's crontab still has the
-  three hand-added jobs without `#Ansible:` tags. Back up with
-  `crontab -l > ~/backups/crontab-gendo-$(date +%F).txt`, delete those three
-  lines with `crontab -e`, then run `--tags host_services`.
+- gendo's four hand-added cron jobs gain `#Ansible: <name>` marker lines. The
+  cron module adopts an untagged line when it is byte-identical to the
+  rendered `<minute> <hour> * * * <job>`, so nothing is duplicated. If a live
+  line differs from `gendo_cron_jobs`, `host_services` fails before touching
+  the crontab instead of appending a second copy.
+- `/etc/samba/smb.conf` and `/etc/apt/apt.conf.d/50unattended-upgrades` are
+  rewritten with the same effective settings (comment-only diff); smbd is
+  restarted once, which drops open SMB sessions. The old template's
+  `Remove-Unused-Dependencies "true"` (and the other `Remove-*` lines) is gone
+  on purpose: live nerv never set it, so it stays at unattended-upgrades'
+  default (`false`).
+- gendo's and shinji's GECOS comment become "Gendo Ikari" / "Shinji Ikari".
+
+Things the playbook deliberately does not do on a running host: change an
+existing user's password (`update_password: on_create`, and with no vault the
+password is omitted), change shinji's supplementary groups, or dist-upgrade
+(`system_dist_upgrade: false`; a docker-ce upgrade would restart every
+container at once).
+
+Running on nerv itself (no SSH, no vault needed), from the `ansible/`
+directory, with the local inventory line from `hosts.example`:
+
+```bash
+sudo apt install ansible
+# 1. Cron first: the diff must only ADD "#Ansible: <name>" lines above the
+#    four existing jobs. Any added job line means a duplicate; stop there.
+ansible-playbook site.yml --tags host_services --check --diff -K
+# 2. Then the whole playbook.
+ansible-playbook site.yml --check --diff -K
+```
+
+`-K` asks for gendo's sudo password; the narrow NOPASSWD sudoers drop-ins do
+not cover Ansible's become.
+
 To run only specific roles, use tags or `--start-at-task`.
 
 To run a single role:

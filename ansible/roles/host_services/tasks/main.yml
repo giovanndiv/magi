@@ -71,10 +71,15 @@
   when: claude_rc_enabled | bool
 
 # --- gendo crontab -----------------------------------------------------------
-# The cron module tags each job with a "#Ansible: <name>" line. Live jobs were
-# added by hand without those tags, so a first run against the existing host
-# would add duplicates. This check fails instead; adopt by removing the
-# untagged lines (`crontab -e` as gendo, after `crontab -l > backup`) first.
+# The cron module finds a job by its "#Ansible: <name>" marker line. When no
+# marker exists it falls back to an exact match of the whole rendered line
+# ("<minute> <hour> * * * <job>") and adopts that line by inserting the marker
+# above it (ansible.builtin.cron find_job). The live jobs were added by hand
+# without markers, so a first run tags them in place; it does not duplicate
+# them, provided the rendered line is byte-identical to the live one.
+# The guard below fails when a job's command is in the crontab untagged but
+# its full line differs (schedule or text drift): adoption would not match and
+# the module would append a second copy.
 
 - name: Read gendo's crontab
   ansible.builtin.command: crontab -l -u gendo
@@ -83,16 +88,20 @@
   failed_when: false
   check_mode: false
 
-- name: Refuse to duplicate hand-added cron jobs
+- name: Refuse to duplicate hand-added cron jobs that differ from vars
   ansible.builtin.assert:
     that:
       - >-
-        item.job not in host_services_crontab.stdout
-        or ('#Ansible: ' ~ item.name) in host_services_crontab.stdout_lines
+        ('#Ansible: ' ~ item.name) in host_services_crontab.stdout_lines
+        or item.job not in host_services_crontab.stdout
+        or (item.minute ~ ' ' ~ item.hour ~ ' * * * ' ~ item.job)
+           in host_services_crontab.stdout_lines
     fail_msg: >-
-      gendo's crontab already has the "{{ item.name }}" job without its
-      "#Ansible: {{ item.name }}" tag. Remove the hand-added line first (see the
-      comment in roles/host_services/tasks/main.yml) or the job would run twice.
+      gendo's crontab has the "{{ item.name }}" command without its
+      "#Ansible: {{ item.name }}" tag, and the line differs from
+      gendo_cron_jobs, so the cron module would add a duplicate. Make the live
+      line and vars.yml identical (or remove the hand-added line after
+      `crontab -l > backup`) and re-run.
     quiet: true
   loop: "{{ gendo_cron_jobs }}"
   loop_control:
