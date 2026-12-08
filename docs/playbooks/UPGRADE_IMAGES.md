@@ -23,8 +23,8 @@ PR types Renovate opens, by label:
 - `image-update` only: the **stateless images (monthly)** group. One deploy for all.
 - `stateful`: holds a database or app state under `~/magi`. One PR per image. Full
   backup and rollback steps apply.
-- `critical-path`: Traefik (ingress), Gluetun (VPN that qBittorrent and the
-  `tailscale-vpn` exit node share) or `tailscale/tailscale` (the exit node; also
+- `critical-path`: Traefik (ingress), Gluetun (two tunnels on one image: `vpn` for
+  qBittorrent, `vpn-exit` for the `tailscale-vpn` exit node) or `tailscale/tailscale` (the exit node; also
   `stateful`, its `./tailscale-vpn/state` holds the node key).
 - `major`: always its own PR. **STOP** for the human's go/no-go before step 4.
 
@@ -140,12 +140,13 @@ must read `healthy 0`. Only then `docker start autoheal`.
   in force.
 - **Jellyfin:** browse a library, play one item, force one transcode (QSV still
   works).
-- **qBittorrent / Gluetun:** Gluetun healthy, the VPN exit IP is the VPN's
-  (`docker exec vpn wget -qO- https://ipinfo.io/ip`), qBittorrent UI reachable.
+- **qBittorrent / Gluetun:** `vpn` and `vpn-exit` healthy, each exit IP is the VPN's
+  (`docker exec vpn wget -qO- https://ipinfo.io/ip`, same for `vpn-exit`),
+  qBittorrent UI reachable. Restart order: vpn → qbittorrent, vpn-exit → nerv-vpn-ts.
 - **tailscale-vpn (exit node):** `nerv-vpn` online in the AT-Field admin, container
   `healthy`, then the exit-node leak test from CLAUDE.md (client on `nerv-vpn` shows
-  the VPN IP and non-ISP DNS). Also run this after a Gluetun upgrade: it shares
-  Gluetun's network namespace.
+  the VPN IP and non-ISP DNS). Also run this after a Gluetun upgrade: it lives in
+  `vpn-exit`'s network namespace.
 - **Traefik:** every subdomain answers with the wildcard certificate; re-run the
   AT-Field acceptance matrix (`docs/playbooks/AT_FIELD_WEB_ACCESS.md`).
 - **Vaultwarden:** log in, open an item; run the backup container once.
