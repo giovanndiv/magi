@@ -322,6 +322,15 @@ END:VCALENDAR"""
     def test_user_agent_set(self):
         self.assertTrue(ft.USER_AGENT.startswith("magi-followthrough/"))
 
+    def test_lockscreen_contract(self):
+        code, out = self.run_main(model_file(self.tmp, title="Call ER billing about the statement today please",
+                                             body="Open the statement and call the number on it.", first_move=""))
+        self.assertEqual(code, 0)
+        title, body = out.replace("[dry-run push] ", "").split("\n", 1)
+        self.assertLessEqual(len(title), 40)
+        self.assertFalse(title.endswith(("statemen", "stat")), "title cut at a word boundary")
+        self.assertNotIn("First:", body, "empty first_move adds no extra line")
+
     def test_9b_non_string_fields_rejected(self):
         code, _ = self.run_main(model_file(self.tmp, title=["x"]))
         self.assertEqual(code, 3)

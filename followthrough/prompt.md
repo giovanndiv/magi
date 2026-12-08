@@ -23,6 +23,6 @@ Rules:
 Return JSON matching the schema:
 - send: boolean
 - title, body: the push text (empty strings when send=false)
-- first_move: the single smallest action to start with (empty when send=false)
+- first_move: always an empty string (the first step is the start of body)
 - items: the tasks you surfaced, each {key, class, why}
 - close_these: expired task keys newly offered for closing

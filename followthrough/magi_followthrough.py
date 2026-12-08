@@ -468,7 +468,8 @@ def validate(result: dict, keys: set[str], already_offered: set[str], stats: dic
     if result["send"]:
         if not result["title"].strip() or not result["body"].strip():
             raise StageError("model", "send=true with empty text")
-        result["title"] = result["title"][:TITLE_MAX]
+        t = result["title"].strip()
+        result["title"] = t if len(t) <= TITLE_MAX else t[:TITLE_MAX].rsplit(" ", 1)[0].rstrip(" ,.;:")
         result["body"] = result["body"][:BODY_MAX]
     return result
 
