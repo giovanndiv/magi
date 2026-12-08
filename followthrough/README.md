@@ -9,7 +9,7 @@ Once a day at 12:00 America/New_York, a gendo systemd user timer runs `magi_foll
 1. **Tasks:** open `action` and `dated` tasks through the MAGI bridge with the read-only `nerv_reader` key (bridge v19; list and read life tasks only; writes refused with 403).
 2. **Calendar:** private iCal feeds (`ICAL_*`), today plus 3 days, recurring events expanded, duplicates across calendars removed.
 3. **Reasoning:** `codex exec` on the ChatGPT plan (OpenAI documents scheduled `codex exec` on plans), `--sandbox read-only --ephemeral`, no tools, structured output (`output.schema.json`) under the rules in `prompt.md`.
-4. **Delivery:** at most one push to the owner's phone through CASPER `/api/push/notify` with a Cloudflare Access service token, or nothing.
+4. **Delivery:** at most one push to the owner's phone through CASPER `/api/push/notify` with a Cloudflare Access service token, or nothing. CASPER accepts titles up to 80 and bodies up to 240 characters, and at most 3 pushes per day; the job keeps titles to 60 and bodies to 240. Requests carry a `magi-followthrough/1.0` user agent, because Cloudflare's bot filter rejects Python's default one (error 1010).
 
 All traffic is outbound; nerv exposes nothing (AT-Field unchanged). The job never writes tasks or Calendar.
 

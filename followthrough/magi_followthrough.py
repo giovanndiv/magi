@@ -38,6 +38,9 @@ HTTP_TIMEOUT = 30
 MODEL_TIMEOUT = 600
 NETWORK_WAIT_S = 300          # boot-time catch-up runs may start before the network is up
 ESCALATION_DAYS = {0, 1, 3, 7}  # due today, or overdue by exactly 1, 3 or 7 days
+USER_AGENT = "magi-followthrough/1.0 (nerv)"  # Cloudflare's bot filter rejects Python-urllib (error 1010)
+TITLE_MAX = 60   # CASPER /api/push/notify accepts titles up to 80
+BODY_MAX = 240   # CASPER /api/push/notify rejects bodies over 240 characters
 TOKENISH = re.compile(r"[A-Za-z0-9_\-+/=]{32,}")
 URLISH = re.compile(r"https?://|\b[\w-]+\.(?:ics|json|env)\b", re.I)
 
@@ -104,7 +107,7 @@ def log_line(state_path: str, msg: str) -> None:
 def http_post(url: str, payload: dict, headers: dict) -> tuple[int, bytes]:
     data = json.dumps(payload).encode()
     req = urllib.request.Request(url, data=data, method="POST",
-                                 headers={"content-type": "application/json", **headers})
+                                 headers={"content-type": "application/json", "user-agent": USER_AGENT, **headers})
     try:
         with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT) as r:
             return r.status, r.read()
@@ -113,7 +116,8 @@ def http_post(url: str, payload: dict, headers: dict) -> tuple[int, bytes]:
 
 
 def http_get(url: str) -> bytes:
-    with urllib.request.urlopen(urllib.request.Request(url), timeout=HTTP_TIMEOUT) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"user-agent": USER_AGENT}),
+                                timeout=HTTP_TIMEOUT) as r:
         return r.read()
 
 
@@ -123,7 +127,8 @@ def wait_for_network(url: str, budget_s: int = NETWORK_WAIT_S) -> None:
     deadline, delay = time.monotonic() + budget_s, 5
     while True:
         try:
-            urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=10)
+            urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers={"user-agent": USER_AGENT}),
+                                   timeout=10)
             return
         except urllib.error.HTTPError:
             return  # any HTTP answer means the network is up
@@ -140,7 +145,7 @@ def hc_ping(env: dict, suffix: str = "") -> None:
     if not url:
         return
     try:
-        urllib.request.urlopen(urllib.request.Request(url + suffix), timeout=10)
+        urllib.request.urlopen(urllib.request.Request(url + suffix, headers={"user-agent": USER_AGENT}), timeout=10)
     except Exception:  # noqa: BLE001
         pass
 
@@ -463,8 +468,8 @@ def validate(result: dict, keys: set[str], already_offered: set[str], stats: dic
     if result["send"]:
         if not result["title"].strip() or not result["body"].strip():
             raise StageError("model", "send=true with empty text")
-        result["title"] = result["title"][:60]
-        result["body"] = result["body"][:450]
+        result["title"] = result["title"][:TITLE_MAX]
+        result["body"] = result["body"][:BODY_MAX]
     return result
 
 
@@ -483,9 +488,9 @@ def safety_check(texts: list[str], env: dict) -> None:
             raise StageError("safety", "push text contained a URL or token-like string")
 
 
-def compose_body(body: str, first_move: str, limit: int = 500) -> str:
+def compose_body(body: str, first_move: str, limit: int = BODY_MAX) -> str:
     if not first_move or first_move in body:
-        return body
+        return body[:limit]
     full = body + "\nFirst: " + first_move
     if len(full) <= limit:
         return full

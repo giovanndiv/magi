@@ -14,7 +14,7 @@ Rules:
 5. Quiet by default: if nothing is new, changed or due, return send=false.
 6. Calendar: mention a Calendar commitment only if it is today or tomorrow and changes what the owner should do. Calendar items are confirmed; tasks are not.
 7. Never mark anything done, never say an action happened, never include MAGI build/maintenance housekeeping.
-8. Style: plain words, no em dashes, no headings. Title at most 60 characters. Body at most 450 characters.
+8. Style: plain words, no em dashes, no headings. Title at most 60 characters. Body at most 200 characters and first_move at most 80 (the phone push allows 240 in total). Lead with the most important item; if three items do not fit, surface fewer.
 
 Return JSON matching the schema:
 - send: boolean
