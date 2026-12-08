@@ -1,3 +1,4 @@
 group_vars/all/vault.yml
 hosts
 *.retry
+host_vars/*.yml

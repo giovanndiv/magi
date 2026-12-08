@@ -84,9 +84,13 @@ be `pfrd` or `mfs`, the mergerfs line uses
 `/etc/systemd/system/docker.service.d/10-wait-for-data.conf`, and the role
 checks `findmnt --verify` plus the live create policy. It does not reboot.
 
-**Set `traefik_nerv_ip`** in `hosts` (the value of `TRAEFIK_NERV_IP` in
-`.env`). The firewall role needs it for the DOCKER-USER rule; it is not in
-tracked vars because gitleaks rejects RFC1918 literals.
+**Set `traefik_nerv_ip`** in `host_vars/nerv.yml` (copy
+`host_vars/nerv.yml.example`; gitignored, mode 600) to the value of
+`TRAEFIK_NERV_IP` in `.env`. The firewall role needs it for the DOCKER-USER
+rule; it is not in tracked vars because gitleaks rejects RFC1918 literals.
+Do not put it inline on the `hosts` line: the empty default in
+`group_vars/all/vars.yml` overrides inline inventory vars and the firewall
+assert fails.
 
 **4. Run the playbook:**
 

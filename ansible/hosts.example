@@ -1,13 +1,14 @@
 # Copy to `hosts` and set the correct IP before running.
 # Initial run: use the LAN IP (SSH not yet restricted to AT-Field).
 # After provisioning: use the Tailscale IP (100.x.x.x).
-# traefik_nerv_ip: TRAEFIK_NERV_IP from .env (firewall role, DOCKER-USER rule).
-# Kept here, not in tracked vars, because gitleaks rejects RFC1918 literals.
+# traefik_nerv_ip (TRAEFIK_NERV_IP from .env) goes in host_vars/nerv.yml
+# (copy host_vars/nerv.yml.example), not on the lines below: inline host vars
+# lose to the empty default in group_vars/all.
 
 [nerv]
-nerv ansible_host=192.168.x.x ansible_user=gendo ansible_become_password="{{ vault_become_password }}" traefik_nerv_ip=
+nerv ansible_host=192.168.x.x ansible_user=gendo ansible_become_password="{{ vault_become_password }}"
 
 # Re-running on nerv itself (no SSH): REPLACE the SSH/vault `nerv` line above
 # with the line below. Do not keep both: two `nerv` entries in [nerv] conflict.
-# nerv ansible_connection=local ansible_python_interpreter=/usr/bin/python3 traefik_nerv_ip=
+# nerv ansible_connection=local ansible_python_interpreter=/usr/bin/python3
 # Then pass --ask-become-pass (-K) instead of a vault become password.
