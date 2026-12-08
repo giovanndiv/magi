@@ -9,6 +9,9 @@ timezone: America/New_York
 # Physical LAN interface (Intel I219-LM). Used by the exit-node sysctl and the
 # ufw route rule.
 lan_interface: eno1
+# apt dist-upgrade in the system role. Keep false on the running host (see
+# roles/system/tasks/main.yml); set true for a fresh install.
+system_dist_upgrade: false
 
 # Storage
 # Data drives are referenced by filesystem UUID in fstab (block device names

@@ -125,10 +125,33 @@ ansible-playbook site.yml --ask-vault-pass --check --diff
 Known first-run differences against the existing host (cosmetic or one-off):
 
 - ufw rules gain comments (live rules were added without them).
-- The `host_services` role refuses to run while gendo's crontab still has the
-  three hand-added jobs without `#Ansible:` tags. Back up with
-  `crontab -l > ~/backups/crontab-gendo-$(date +%F).txt`, delete those three
-  lines with `crontab -e`, then run `--tags host_services`.
+- gendo's four hand-added cron jobs gain `#Ansible: <name>` marker lines. The
+  cron module adopts an untagged line when it is byte-identical to the
+  rendered `<minute> <hour> * * * <job>`, so nothing is duplicated. If a live
+  line differs from `gendo_cron_jobs`, `host_services` fails before touching
+  the crontab instead of appending a second copy.
+- `/etc/samba/smb.conf` and `/etc/apt/apt.conf.d/50unattended-upgrades` are
+  rewritten with the same effective settings (comment-only diff); smbd is
+  restarted once, which drops open SMB sessions.
+- gendo's and shinji's GECOS comment become "Gendo Ikari" / "Shinji Ikari".
+
+Things the playbook deliberately does not do on a running host: change an
+existing user's password (`update_password: on_create`, and with no vault the
+password is omitted), change shinji's supplementary groups, or dist-upgrade
+(`system_dist_upgrade: false`; a docker-ce upgrade would restart every
+container at once).
+
+Running on nerv itself (no SSH, no vault needed), from the `ansible/`
+directory, with the local inventory line from `hosts.example`:
+
+```bash
+sudo apt install ansible
+ansible-playbook site.yml --check --diff -K
+```
+
+`-K` asks for gendo's sudo password; the narrow NOPASSWD sudoers drop-ins do
+not cover Ansible's become.
+
 To run only specific roles, use tags or `--start-at-task`.
 
 To run a single role:
