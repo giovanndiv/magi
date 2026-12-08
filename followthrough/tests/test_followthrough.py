@@ -309,6 +309,19 @@ END:VCALENDAR"""
         self.assertLessEqual(len(out), 120)
         self.assertTrue(out.endswith(".") or out.endswith("…"))
 
+    def test_casper_limits(self):
+        long_body = "Call billing about the bill. " * 20
+        out = ft.compose_body(long_body, "Find the statement first.")
+        self.assertLessEqual(len(out), 240, "CASPER rejects bodies over 240 characters")
+        code, printed = self.run_main(model_file(self.tmp, title="Today two things " * 6, body=long_body))
+        self.assertEqual(code, 0)
+        title, body = printed.split("\n", 1)
+        self.assertLessEqual(len(title.replace("[dry-run push] ", "")), 60)
+        self.assertLessEqual(len(body.strip()), 240)
+
+    def test_user_agent_set(self):
+        self.assertTrue(ft.USER_AGENT.startswith("magi-followthrough/"))
+
     def test_9b_non_string_fields_rejected(self):
         code, _ = self.run_main(model_file(self.tmp, title=["x"]))
         self.assertEqual(code, 3)
