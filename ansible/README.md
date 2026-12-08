@@ -134,6 +134,12 @@ Known first-run differences against the existing host (cosmetic or one-off):
   rendered `<minute> <hour> * * * <job>`, so nothing is duplicated. If a live
   line differs from `gendo_cron_jobs`, `host_services` fails before touching
   the crontab instead of appending a second copy.
+  Exception: the "restic local backup" job is wrapped with
+  `alerting/hc-run.sh restic-local` (Healthchecks.io ping). Its old unwrapped
+  live line does not contain the new job text, so the guard cannot catch it
+  and the module would append the wrapped line next to it. Before the first
+  run, replace the live line with the exact rendered line (see
+  `alerting/README.md` step 5).
 - `/etc/samba/smb.conf` and `/etc/apt/apt.conf.d/50unattended-upgrades` are
   rewritten with the same effective settings (comment-only diff); smbd is
   restarted once, which drops open SMB sessions. The old template's
