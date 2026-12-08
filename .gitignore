@@ -47,6 +47,7 @@ ansible/*.retry
 
 # Gluetun runtime data
 /gluetun/
+/gluetun-exit/
 
 # Service config directories (server-only)
 /sonarr-anime/
