@@ -291,7 +291,7 @@ Rules that must hold:
 
 - **Local restic** (interim): `~/bin/magi-local-backup.sh`, gendo cron 03:17, repo `/mnt/disk1/backups/restic-magi`, log `~/backups/restic-magi.log`. Do a restore test monthly. The repo password is also kept off-server.
   - The repo is deliberately on disk1 (a different disk from the NVMe), so it also appears in the pool as `/mnt/data/backups` (mode 700). Any bulk operation on `/mnt/data` (`chown -R`, `chmod -R`, `hardlink`, cleanup scripts) must skip `backups/`.
-- **Vaultwarden offsite:** `vaultwarden-backup` uploads a daily encrypted zip to Google Drive. The zip includes the db and the whole `vw-data` (including `rsa_key.pem`). Restore per `vaultwarden/README.md`.
+- **Vaultwarden offsite:** `vaultwarden-backup` uploads a daily AES-256 7z archive (`ZIP_TYPE=7z`, since 2026-12-07) to Google Drive. It includes the db and the whole `vw-data` (including `rsa_key.pem`). The previous password still opens the remaining `.zip` archives until 2027-01-07. Restore per `vaultwarden/README.md`.
 - **Recovery secrets** (zip password, `bw` service password, Vaultwarden master password, restic password) are kept off-server in owner-held copies. Source item: "nerv recovery secrets" in Vaultwarden `services`. The AirVPN WireGuard keys (`.env` `AIRVPN_*`; "AirVPN nerv-vpn-exit" in `services` for vpn-exit) are not recovery secrets: if lost, generate new ones in the AirVPN Client Area (Devices, Config Generator).
 - **Still pending:** offsite backup of `~/magi` (D-2). The rclone shared Google client_id is retiring; switch to the owner's own client_id (see backlog).
 
