@@ -302,6 +302,12 @@ Rules that must hold:
 - **Healthchecks.io** (hosted) is the dead-man switch: `hb-nerv` (5-min heartbeat), `restic-local` (via `alerting/hc-run.sh` on the 03:17 cron), `vw-backup` (vaultwarden-backup `PING_URL_WHEN_*`). Pings use the project ping key plus slug; the key lives only in Vaultwarden and mode-600 files, never argv.
 - **`alerting/nerv_alert.py`** (gendo systemd user timer, 5 min) is read-only: disks and mounts, SMART, containers and restart loops, both Gluetun tunnels (real egress from qbittorrent and nerv-vpn-ts, leak check), PT H&R guard, AdGuard and DNS, Traefik and cert, backup freshness. Messages never carry IPs, tracker or torrent names, URLs or secrets. Its live config `alerting/alerting.json` is gitignored and copied from the tracked `alerting/alerting.example.json`; when adding a critical container or tunnel, add it to both.
 
+### MAGI Daily Follow-Through (followthrough/)
+
+- **Status:** in review, not deployed. Replaces the ChatGPT scheduled task of the same name, which ChatGPT auto-pauses when results go unviewed.
+- A gendo systemd user timer (12:00 ET) runs `followthrough/magi_followthrough.py`. It reads open life tasks with the read-only `nerv_reader` bridge key (writes return 403) and private iCal feeds, then asks `codex exec` (ChatGPT plan, read-only sandbox, no tools) for at most one push. The push goes outbound to CASPER `/api/push/notify` with an Access service token. It is quiet by default and never repeats an unchanged item.
+- Secrets live in `~/.config/magi-followthrough/env` (mode 600, enforced), written by `followthrough/setup-secrets.sh` from Vaultwarden `services`. The job never writes tasks or Calendar, and its log never carries task text. See `followthrough/README.md`.
+
 ### Grab safety (private trackers)
 
 Any arr or autobrr that can reach an indexer while qBittorrent is down can still **fetch `.torrent` files**, and some private trackers count that as a snatch, which leads to hit-and-runs. This happened on 2026-11-22.

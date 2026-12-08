@@ -1,0 +1,12 @@
+# systemd user timer (gendo): ~/.config/systemd/user/magi-followthrough.timer
+# Daily at 12:00 America/New_York. Linger is enabled for gendo, so it runs without a login.
+[Unit]
+Description=MAGI Daily Follow-Through at noon
+
+[Timer]
+OnCalendar=*-*-* 12:00:00 America/New_York
+RandomizedDelaySec=60
+Persistent=true
+
+[Install]
+WantedBy=timers.target
