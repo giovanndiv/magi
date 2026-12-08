@@ -26,6 +26,8 @@ All traffic is outbound; nerv exposes nothing (AT-Field unchanged). The job neve
 - A failed run sends nothing and logs the stage. The second consecutive failure (at any stage) sends one short "failed at <stage>" push, once per failure streak; a success resets it. A quiet day is not a failure.
 - State is saved right after the main push; the Sunday line is best effort and can never cause a re-push.
 - Optional dead-man switch: if the env file has `HC_PING_URL` (Vaultwarden item "Healthchecks nerv-followthrough", field `ping_url`), every run pings it, and failures ping `/fail`.
+- Sundays add one line: runs, sent, quiet, held back and failed this week, so silence can be trusted.
+- State and log: `~/.local/state/magi-followthrough/` (mode 700/600). The log holds counts and stages, never task or event text.
 - Network: the script waits up to 5 minutes for the network (user units cannot order against network-online.target, and a `Persistent=true` catch-up can run right after boot). No systemd `Restart=`: a retry could double-push.
 
 ## Safety
@@ -35,8 +37,6 @@ Calendar invites and task notes are untrusted text that the model reads. Codex r
 ## Calendar support
 
 Recurring events: DAILY, WEEKLY (with BYDAY), MONTHLY and YEARLY with INTERVAL, COUNT and UNTIL, plus EXDATE and moved instances (RECURRENCE-ID). Months without the start day (the 31st, Feb 29) are skipped, not ended. Other rules (for example "first Monday of the month") show their first date only and are counted as `unsupported_rules` in the log.
-- Sundays add one line: runs, sent, quiet, failed this week, so silence can be trusted.
-- State and log: `~/.local/state/magi-followthrough/` (mode 700/600). The log holds counts and stages, never task or event text.
 
 ## Secrets
 
