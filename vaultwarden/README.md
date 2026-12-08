@@ -29,7 +29,8 @@ Copy the backup environment file to `backup.env` and fill it as needed:
 | `RCLONE_REMOTE_DIR`  | Name of the rclone remote dir, eg: S3 bucket name, folder name, etc |                           |
 | `CRON`               | How often to run the backup                                         | `@daily` backup every day |
 | `TIMEZONE`           | Timezone, used for cron times                                       | `America/New_York`        |
-| `ZIP_PASSWORD`       | Password to protect the backup archive with                         | `123456`                  |
+| `ZIP_PASSWORD`       | Password to protect the backup archive with (letters and digits only: the image passes it unquoted) | `123456` |
+| `ZIP_TYPE`           | Archive format. nerv uses `7z` (AES-256, file names hidden); `zip` uses weak ZipCrypto | `zip` |
 | `BACKUP_KEEP_DAYS`   | How long to keep the backup in the destination                      | `31` days                 |
 
 You can test your backup manually with:
@@ -38,9 +39,9 @@ You can test your backup manually with:
 docker compose run --rm -it vaultwarden-backup backup
 ```
 
-## Restoring from a backup zip
+## Restoring from a backup archive
 
-Each `backup.<date>.zip` (password: `ZIP_PASSWORD`, kept off-server in the owner's password manager and on paper) holds:
+Since 2026-12-07 each archive is `backup.<date>.7z` (AES-256, file names hidden; password: `ZIP_PASSWORD`, kept off-server in the owner's password manager and on paper). Older `backup.<date>.zip` archives use the previous password, kept until they expire on 2027-01-07. Open a `.7z` with 7-Zip, or with the image's `7z` (`docker compose run --rm --no-deps --entrypoint bash vaultwarden-backup`); the host has no 7z. Each archive holds:
 
 - `db.<date>.sqlite3`: a consistent SQLite `.backup` copy. **Restore the database from this file.**
 - `vw-data.<date>.tar`: the whole data folder (`rsa_key.pem`, `config.json`, `attachments/`, `sends/`, icon cache). Its `db.sqlite3`, `-wal` and `-shm` are a live copy taken mid-write: do not restore them.
