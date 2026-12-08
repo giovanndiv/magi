@@ -132,13 +132,13 @@ Every token, password and ping key goes into Vaultwarden (org `magi`, collection
 
 ### 5. Backup pings
 
-- **restic:** change the gendo crontab line (take a crontab backup first). Change it from
-
-      17 3 * * * /home/gendo/bin/magi-local-backup.sh >> /home/gendo/backups/restic-magi.log 2>&1
-
-  to
+- **restic:** the cron line is managed by Ansible (`gendo_cron_jobs`, "restic local backup" in `ansible/group_vars/all/vars.yml`), which this PR already changes to
 
       17 3 * * * /home/gendo/magi/alerting/hc-run.sh restic-local /home/gendo/bin/magi-local-backup.sh >> /home/gendo/backups/restic-magi.log 2>&1
+
+  Edit `vars.yml`, then run the playbook (`ansible-playbook site.yml --tags host_services --check --diff -K` first), or edit the crontab to exactly the same line. **The live crontab line and the rendered `vars.yml` line must match byte-for-byte.** Take a crontab backup first (`crontab -l > ~/backups/crontab-gendo-$(date +%F).txt`).
+
+  Order matters while the live line has no `#Ansible: restic local backup` marker: the cron module adopts an untagged line only if it is identical, otherwise it appends a second copy. The old unwrapped line would then also run at 03:17, the second run would fail on the backup lock and log `ERROR`, and the alert would fire. So either the marker is already there (the playbook has run since the cron adoption change), or replace the live line by hand with the exact line above **before** running the playbook. The `--check --diff` output must not add a second restic job line.
 
 - **vaultwarden-backup:** add the following to `vaultwarden/backup.env` (mode 600):
 
