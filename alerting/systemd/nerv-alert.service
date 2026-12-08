@@ -9,6 +9,8 @@ After=network-online.target
 [Service]
 Type=oneshot
 SuccessExitStatus=1 2
-TimeoutStartSec=240
+# The script has its own 150 s check deadline (run_deadline_s) and still
+# delivers and pings after it; this limit only catches a wedged interpreter.
+TimeoutStartSec=300
 ExecStart=/usr/bin/python3 -I %h/magi/alerting/nerv_alert.py --config %h/magi/alerting/alerting.json --env %h/.config/nerv-alert/env
 Nice=10

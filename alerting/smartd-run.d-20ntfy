@@ -16,7 +16,10 @@
 # Test: add `-M test` to the DEVICESCAN line, `sudo systemctl restart smartd`
 # (one test message per device), then remove it again.
 set -u
+# Without a readable env file or token, stay silent (a failing `.` would abort sh).
+[ -r /etc/smartmontools/ntfy.env ] || exit 0
 . /etc/smartmontools/ntfy.env
+[ -n "${NTFY_URL:-}" ] && [ -n "${NTFY_TOKEN:-}" ] || exit 0
 HDR=$(umask 077 && mktemp) || exit 0
 trap 'rm -f "$HDR"' EXIT
 printf 'Authorization: Bearer %s\n' "$NTFY_TOKEN" > "$HDR"

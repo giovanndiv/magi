@@ -42,6 +42,7 @@ import struct
 import subprocess
 import sys
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, wait
 from zoneinfo import ZoneInfo
 
 PRIO = {"crit": 5, "warn": 4, "info": 3}
@@ -104,21 +105,28 @@ def check_disks(cfg, r):
 def check_smart(cfg, r):
     for d in cfg["smart_devices"]:
         label = d["label"]
-        rc, out, _ = sh(["sudo", "-n", "smartctl", "-j", "-n", "standby", "-H", "-A", d["path"]], 60)
+        rc, out, _ = sh(["sudo", "-n", "smartctl", "-j", "-n", "standby", "-H", "-A", d["path"]], 45)
         try:
             j = json.loads(out)
         except ValueError:
             r.add(f"smart:{label}", "warn", f"SMART unreadable on {label}", f"smartctl rc={rc}")
             continue
-        if rc & 2 and "power_mode" in json.dumps(j.get("smartctl", {})).lower():
+        # With -n standby, smartctl exits with bit 1 (value 2) set and does not
+        # read the disk when it is in a low-power mode; it says so in
+        # smartctl.messages ("Device is in STANDBY mode, exit(2)").
+        msgs = " ".join(m.get("string", "") for m in j.get("smartctl", {}).get("messages", [])).lower()
+        if rc & 2 and ("standby" in msgs or "sleep" in msgs):
             r.add(f"smart:{label}", "ok", f"{label} in standby (not woken)")
             continue
         if rc & 1 or rc & 2:  # command line error / device open failed
             r.add(f"smart:{label}", "warn", f"SMART unreadable on {label}", f"smartctl rc={rc}")
             continue
         probs = []
-        if rc & 8 or not j.get("smart_status", {}).get("passed", False):
+        passed = j.get("smart_status", {}).get("passed")
+        if rc & 8 or passed is False:  # bit 3: "SMART status check returned DISK FAILING"
             probs.append(("crit", "overall health FAILED"))
+        elif passed is None:  # not reported: unknown, not failed
+            probs.append(("warn", "overall health not reported"))
         attrs = {a["id"]: a["raw"]["value"] for a in j.get("ata_smart_attributes", {}).get("table", [])}
         for aid, name in ((5, "reallocated"), (197, "pending"), (198, "offline-uncorrectable")):
             if attrs.get(aid, 0) > 0:
@@ -147,7 +155,10 @@ def check_containers(cfg, r, since_s):
         r.add("docker", "crit", "Docker not answering", "docker ps failed")
         return
     state = dict(ln.split("\t", 1) for ln in out.splitlines() if "\t" in ln)
-    expected = cfg["containers_expected_running"]
+    # Optional containers (profile-gated) are checked like expected ones, but
+    # only while they exist.
+    optional = [n for n in cfg.get("containers_optional", []) if n in state]
+    expected = cfg["containers_expected_running"] + optional
     for name in expected:
         st = state.get(name)
         if st != "running":
@@ -159,7 +170,8 @@ def check_containers(cfg, r, since_s):
         lvl = ("crit" if name in cfg["containers_critical"] else "warn") if h == "unhealthy" else "ok"
         r.add(f"ctr:{name}", lvl, f"{name} {h or 'running'}", debounce=2)
     # Any other running container that reports unhealthy (profiles come and go).
-    others = [n for n, s in state.items() if s == "running" and n not in expected]
+    others = [n for n, s in state.items()
+              if s == "running" and n not in expected and n not in cfg.get("containers_optional", [])]
     if others:
         _, out, _ = sh(["docker", "inspect", "-f",
                         "{{.Name}}\t{{if .State.Health}}{{.State.Health.Status}}{{end}}", *others])
@@ -207,12 +219,12 @@ def check_tunnels(cfg, r):
         if t.get("optional") and gl not in running:
             continue  # profile not enabled
         # Same command the compose healthcheck uses (queries Gluetun's 127.0.0.1:9999).
-        rc, _, _ = sh(["docker", "exec", gl, "/gluetun-entrypoint", "healthcheck"], 30)
+        rc, _, _ = sh(["docker", "exec", gl, "/gluetun-entrypoint", "healthcheck"], 20)
         r.add(f"tun:{label}:gluetun", "ok" if rc == 0 else "crit",
               f"{label} tunnel health " + ("ok" if rc == 0 else "FAILING"), debounce=2)
         # Probe from the consumer: catches a stalled tunnel AND a consumer left
         # detached after its Gluetun container restarted.
-        rc, out, _ = sh(["docker", "exec", consumer, "wget", "-qO-", "-T", "15", url], 40)
+        rc, out, _ = sh(["docker", "exec", consumer, "wget", "-qO-", "-T", "15", url], 25)
         ip = trace_ip(out) if rc == 0 else None
         if ip is None:
             r.add(f"tun:{label}:egress", "crit", f"{label} egress STALLED ({consumer} has no internet via tunnel)",
@@ -357,6 +369,7 @@ def check_dns_ingress(cfg, r):
         pass  # already reported by dns:adguard
     # 4) HTTPS through Traefik on the AT-Field IPv4 (nerv's own IP is in the admin range).
     min_days = None
+    cert_failed = False
     for probe_host, path, crit in ing["https_probes"]:
         key = f"https:{probe_host.split('.')[0]}"
         short = probe_host.split(".")[0]
@@ -369,10 +382,15 @@ def check_dns_ingress(cfg, r):
                   "403 = nerv's AT-Field IP missing from ATFIELD_ADMIN_SOURCERANGE" if status == 403 else "",
                   debounce=2)
         except ssl.SSLCertVerificationError:
-            r.add(key, "crit", f"{short}: TLS certificate INVALID", debounce=2)
+            cert_failed = True
+            r.add(key, "crit" if crit else "warn", f"{short}: TLS certificate INVALID", debounce=2)
         except Exception as e:  # noqa: BLE001
             r.add(key, "crit" if crit else "warn", f"{short} via Traefik unreachable", type(e).__name__, debounce=2)
-    if min_days is not None:
+    if cert_failed:
+        # An expired certificate fails the handshake, so it never reaches the
+        # expiry branch below: report it here.
+        r.add("cert", "crit", "TLS certificate failed verification (expired or wrong)", debounce=2)
+    elif min_days is not None:
         c = cfg["cert"]
         lvl = "crit" if min_days < c["crit_days"] else "warn" if min_days < c["warn_days"] else "ok"
         r.add("cert", lvl, f"TLS cert expires in {min_days} days",
@@ -432,7 +450,7 @@ def check_vw_backup(cfg, r, st):
             return
         remote = f"{parts[0].strip()}:{parts[1].strip().rstrip('/')}"
         rc, out, _ = sh(["docker", "exec", b["container"], "rclone", "lsjson", "--files-only",
-                         "--max-depth", "1", remote], 90)
+                         "--max-depth", "1", remote], 60)
         try:
             files = json.loads(out)
             newest = max(f["ModTime"] for f in files) if files else None
@@ -544,25 +562,40 @@ def main():
         st = {}
     now = dt.datetime.now(dt.timezone.utc)
     since = int(now.timestamp() - st.get("last_run", now.timestamp() - cfg["first_run_lookback_s"]))
-    res = Result()
+    # Checks run in parallel under one global deadline, so a hung Docker daemon
+    # or a stalled tunnel cannot push the run past the unit timeout: anything
+    # still running at the deadline is reported as timed out, and delivery and
+    # the heartbeat still happen. Each check gets its own Result and a private
+    # copy of the cache keys ("_..." in state); results and caches are merged
+    # back only from checks that finished.
     checks = (
-        ("disks", lambda: check_disks(cfg, res)),
-        ("smart", lambda: check_smart(cfg, res)),
-        ("containers", lambda: check_containers(cfg, res, max(since, 60))),
-        ("tunnels", lambda: check_tunnels(cfg, res)),
-        ("pt", lambda: check_pt(cfg, res, st)),
-        ("dns_ingress", lambda: check_dns_ingress(cfg, res)),
-        ("restic", lambda: check_restic(cfg, res)),
-        ("vw_backup", lambda: check_vw_backup(cfg, res, st)),
+        ("disks", lambda r, s: check_disks(cfg, r)),
+        ("smart", lambda r, s: check_smart(cfg, r)),
+        ("containers", lambda r, s: check_containers(cfg, r, max(since, 60))),
+        ("tunnels", lambda r, s: check_tunnels(cfg, r)),
+        ("pt", lambda r, s: check_pt(cfg, r, s)),
+        ("dns_ingress", lambda r, s: check_dns_ingress(cfg, r)),
+        ("restic", lambda r, s: check_restic(cfg, r)),
+        ("vw_backup", lambda r, s: check_vw_backup(cfg, r, s)),
     )
+    checks = [c for c in checks if c[0] not in cfg.get("disabled_checks", [])]
+    ex = ThreadPoolExecutor(max_workers=len(checks) or 1)
+    jobs = []
     for name, fn in checks:
-        if name in cfg.get("disabled_checks", []):
-            continue
-        try:
-            fn()
-        except Exception as e:  # noqa: BLE001  a broken check must not kill the others
-            res.add(f"check:{name}", "warn", f"check '{name}' errored", type(e).__name__)
-    before = copy.deepcopy({k: st.get(k) for k in ("checks", "held")})
+        sub, sst = Result(), {k: copy.deepcopy(v) for k, v in st.items() if k.startswith("_")}
+        jobs.append((name, ex.submit(fn, sub, sst), sub, sst))
+    wait([j[1] for j in jobs], timeout=cfg.get("run_deadline_s", 150))
+    ex.shutdown(wait=False, cancel_futures=True)
+    res = Result()
+    for name, fut, sub, sst in jobs:
+        if not fut.done():
+            res.add(f"check:{name}", "warn", f"check '{name}' timed out", "hung docker/network?", debounce=2)
+        elif fut.exception() is not None:  # a broken check must not kill the others
+            res.add(f"check:{name}", "warn", f"check '{name}' errored", type(fut.exception()).__name__)
+        else:
+            res.items.extend(sub.items)
+            st.update({k: v for k, v in sst.items() if k.startswith("_")})
+    before = copy.deepcopy({k: st.get(k) for k in ("checks", "held", "last_run")})
     msgs, quiet = decide(cfg, res, st, now, a.ignore_quiet)
     st["last_run"] = now.timestamp()
     worst = max((PRIO.get(i["level"], 0) for i in res.items if not i.get("event")), default=0)
@@ -588,10 +621,15 @@ def main():
             delivered = False
         for m in msgs if not missing else []:
             try:
-                delivered &= ntfy_post(env, m, cfg.get("click_url"))
+                delivered = ntfy_post(env, m, cfg.get("click_url"))
             except Exception:  # noqa: BLE001
                 delivered = False
-        if not delivered:  # keep pre-run dedup state so the alert is retried next run
+            if not delivered:
+                break  # ntfy is down: do not wait out a timeout per message
+        if not delivered:
+            # Keep the pre-run dedup state AND last_run, so the alerts (and the
+            # autoheal events in the `since` window) are retried next run.
+            # Messages already delivered in this run may then repeat once.
             for k, v in before.items():
                 if v is None:
                     st.pop(k, None)
@@ -611,7 +649,10 @@ def main():
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        code = main()
     except Exception as e:  # noqa: BLE001
         print(f"nerv-alert error: {type(e).__name__}: {e}", file=sys.stderr)
-        sys.exit(3)
+        code = 3
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)  # do not wait for check threads still stuck past the deadline

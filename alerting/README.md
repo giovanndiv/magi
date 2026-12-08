@@ -20,26 +20,27 @@ Three parts:
 | nerv / network / Docker / alerter dead | Healthchecks.io `hb-nerv` | period 5 min, grace 15 min. `/fail` ping if ntfy can't be reached | email |
 | **Local restic backup** (cron 03:17, `~/backups/restic-magi.log`) | `hc-run.sh` (start + exit code to `restic-local`), plus the script parsing the log | HC: cron `17 3 * * *`, grace 2 h; non-zero exit fails at once. Script: last run `ERROR` = crit, last `done` older than 26 h = warn, older than 50 h = crit | email / 5 |
 | **Vaultwarden offsite backup** (cron `0 2 * * *`) | vaultwarden-backup `PING_URL_WHEN_SUCCESS` / `_FAILURE`, plus the script listing the rclone remote every 6 h | HC: cron `0 2 * * *`, grace 3 h. Script: newest file older than 30 h = warn, older than 54 h = crit; listing fails = warn | email / 4-5 |
-| **Containers** | script | expected container not running (2 runs) = warn, or crit for traefik, adguardhome, vaultwarden, vpn, qbittorrent, ntfy; unhealthy = same levels; any other running container unhealthy = warn | 4 / 5 |
+| **Containers** | script | expected container not running (2 runs) = warn, or crit for traefik, adguardhome, vaultwarden, vpn, qbittorrent, ntfy; unhealthy = same levels; optional containers (`vpn-exit`, `nerv-vpn-ts`, profile `exit-node`) are checked only while they exist; any other running container unhealthy = warn | 4 / 5 |
 | **Restart loops** | script (`docker events`) | 3 or more exits within 60 min = crit; every autoheal restart = info | 5 / 3 |
 | **mergerfs pool** | script | `/mnt/data` not `fuse.mergerfs`, or `/mnt/disk1` not `ext4` = crit | 5 |
 | **Disk free** | script | `/`: warn 85%, crit 93%. Pool: warn 85%, crit 95%. disk1: warn 90%, crit 97% | 4 / 5 |
-| **disk1 + NVMe SMART** | smartd hook (immediate) + script (5 min, `-n standby` so a sleeping disk is not woken) | health FAILED or NVMe critical_warning = crit; reallocated, pending or offline-uncorrectable > 0, CRC above baseline, NVMe media errors, wear >= 80%, temperature >= 55 C (HDD) / 70 C (NVMe) = warn | 5 / 4 |
+| **disk1 + NVMe SMART** | smartd hook (immediate) + script (5 min, `-n standby` so a sleeping disk is not woken) | health FAILED or NVMe critical_warning = crit; health not reported = warn (unknown, never treated as failed); a disk in standby is reported ok; reallocated, pending or offline-uncorrectable > 0, CRC above baseline, NVMe media errors, wear >= 80%, temperature >= 55 C (HDD) / 70 C (NVMe) = warn | 5 / 4 |
 | **VPN tunnels: `vpn` (qBittorrent) and `vpn-exit` (nerv-vpn-ts)** | script | Gluetun's own check (`/gluetun-entrypoint healthcheck`, as in compose) failing for 2 runs = crit. **Real HTTPS egress from the consumer** (`qbittorrent`, `nerv-vpn-ts`) failing for 2 runs = crit; this catches a stalled tunnel and a consumer left detached after its Gluetun restarted. Egress IP equal to the home IP = crit (leak). `vpn-exit` is skipped while the `exit-node` profile is off | 5 |
 | qBittorrent connection | script | `firewalled` = warn, `disconnected` = crit | 4 / 5 |
 | PT hit-and-run guard | script | a `pt-fl` torrent below the minimum seed time and ratio (264 h / 1.05, matching the category limits) in a stopped/error/missingFiles state = crit; stalledDL > 2 h = warn; no working tracker for 3 runs = warn | 5 / 4 |
 | **AdGuard** | script | no answer for a general name on the AT-Field IPv4 = crit (every tailnet device uses AdGuard for everything except `geo-front.net`) | 5 |
 | Public DNS / split DNS | script | `magi.geo-front.net` via 1.1.1.1 must equal nerv's AT-Field IPv4 = crit; AdGuard `*.geo-front.net` rewrite mismatch = warn | 5 / 4 |
 | AT-Field / Traefik | script | `tailscale ip -4` empty = crit; HTTPS through Traefik on the AT-Field IPv4 for magi, vaultwarden `/alive` (crit), dns, jellyfin `/health`, ntfy `/v1/health`; 403 is reported as an allowlist problem | 4 / 5 |
-| Certificate expiry | script | < 21 days = warn, < 10 days = crit (Traefik renews at 30 days) | 4 / 5 |
+| Certificate expiry | script | < 21 days = warn, < 10 days = crit (Traefik renews at 30 days); a certificate that fails verification (expired or wrong) = crit | 4 / 5 |
 | App health | native ntfy connections (table below) | app-defined | 3-4 |
 
 ### Delivery rules
 
 - **Dedup:** state in `~/.local/state/nerv-alert/state.json`. One message when a check turns bad. Repeats while bad: crit every 6 h, warn every 24 h. One `RESOLVED` on recovery. warn to crit is sent at once.
 - **Debounce:** flappy checks (tunnels, containers, HTTP, DNS) need 2 bad runs in a row (10 min). Tracker status needs 3.
-- **Quiet hours 23:00-07:30 America/New_York:** priority < 5 is held and sent as one digest after 07:30. Priority 5 always goes through.
-- **Delivery failure:** the dedup state is rolled back, so the alert retries next run, and the heartbeat pings `/fail`, so Healthchecks.io alerts off-box.
+- **Quiet hours 23:00-07:00 America/New_York:** priority < 5 is held and sent as one digest after 07:00. Priority 5 always goes through.
+- **Deadline:** checks run in parallel under a 150 s deadline (`run_deadline_s`). A check still running then (hung Docker, stalled network) is reported as timed out, and delivery and the heartbeat still happen, so a slow fault cannot turn into a false "nerv is dead".
+- **Delivery failure:** the dedup state and the last-run time are rolled back, so the alerts (including autoheal events) retry next run, and the heartbeat pings `/fail`, so Healthchecks.io alerts off-box.
 - **Privacy:** messages carry check names, percentages and counts only, never IPs, torrent or tracker names, URLs or secrets. Healthchecks.io gets empty bodies.
 - **Volume target:** zero messages on a normal day.
 
@@ -73,13 +74,13 @@ The ntfy connection "Test" button only posts a message. Under grab safety, do **
 Do them in this order. The Healthchecks.io part already pays off on its own, before ntfy exists.
 Every token, password and ping key goes into Vaultwarden (org `magi`, collection `services`, as hidden fields). Never put one in git, chat or argv.
 
-### 0. Decisions
+### 0. Decisions (owner, 2026-12-07)
 
-- **A1** Approve the design: ntfy self-hosted, Healthchecks.io hosted, `nerv_alert.py`.
-- **A2** Phone platform. iPhone: keep `upstream-base-url: https://ntfy.sh`. Android: remove that line.
-- **A3** iOS can only fetch a message's content while Tailscale is on. Away from the AT-Field the banner just says "New message". Is that acceptable, or should Tailscale stay always-on (On Demand)?
-- **A4** Off-box channel for "nerv is down": email only (the default), or email plus a random ntfy.sh topic.
-- **A5** Quiet hours and the thresholds in the coverage table.
+- **A1 Design:** approved: ntfy self-hosted, Healthchecks.io hosted, `nerv_alert.py`.
+- **A2 Phone:** iPhone. Keep `upstream-base-url: https://ntfy.sh` (iOS instant push via ntfy.sh poll requests, which carry only a message ID and a topic hash).
+- **A3 Lock-screen privacy:** accepted. Away from the AT-Field the banner says only "New message"; the content loads once Tailscale is on.
+- **A4 "nerv is down" channel:** email only, from Healthchecks.io. A public ntfy.sh topic was declined.
+- **A5 Quiet hours and thresholds:** quiet hours 23:00-07:00 America/New_York; the default thresholds in the coverage table.
 
 ### 1. Healthchecks.io (owner, about 10 min)
 
@@ -88,7 +89,7 @@ Every token, password and ping key goes into Vaultwarden (org `magi`, collection
    - `hb-nerv`: Simple, period 5 min, grace 15 min.
    - `restic-local`: Cron `17 3 * * *`, time zone America/New_York, grace 2 h.
    - `vw-backup`: Cron `0 2 * * *`, time zone America/New_York, grace 3 h.
-3. Make sure the Email integration is attached to all three. For A4, also add the ntfy integration: server `https://ntfy.sh` and a random topic. Check its form fields in the UI; the docs page for that integration was not reachable.
+3. Make sure the Email integration is attached to all three. Do not add a ntfy.sh integration (A4: email only).
 4. In Vaultwarden, create the login item **"healthchecks.io nerv"**: the account email and password, plus the hidden field `HC_PING_KEY`.
 
 ### 2. ntfy (after this PR is merged; ADD_SERVICE playbook deploy loop)
@@ -122,7 +123,7 @@ Every token, password and ping key goes into Vaultwarden (org `magi`, collection
 
 1. `install -d -m 700 ~/.config/nerv-alert`
 2. `install -m 600 ~/magi/alerting/nerv-alert.env.example ~/.config/nerv-alert/env`, then fill `NTFY_TOKEN` (`TK_PUBLISHER`) and `HC_PING_KEY` straight from `bw get item ...`. Never echo them.
-3. `cp ~/magi/alerting/alerting.example.json ~/magi/alerting/alerting.json`, then set `<DISK1_SERIAL>` (`ls /dev/disk/by-id/ | grep WUH721414`). When the disk2 replacement is installed, add its mount and SMART entries.
+3. `cp ~/magi/alerting/alerting.example.json ~/magi/alerting/alerting.json` (gitignored; the example is the tracked template), then set `<DISK1_SERIAL>` (`ls /dev/disk/by-id/ | grep WUH721414`). When the disk2 replacement is installed, add its mount and SMART entries.
 4. Dry run: `python3 -I ~/magi/alerting/nerv_alert.py --dry-run`. Expect 0 messages.
 5. Install the timer:
    - `cp ~/magi/alerting/systemd/nerv-alert.* ~/.config/systemd/user/`
@@ -171,7 +172,7 @@ See the table above. Set them up in each app's UI; no restart is needed.
 | T4 | phone on cellular with Tailscale off: open `https://ntfy.geo-front.net` | not reachable; the iOS banner says only "New message" |
 | T5 | `nerv_alert.py --dry-run` | all checks ok, 0 messages |
 | T6 | copy of alerting.json with `/` warn_pct 30 and crit_pct 40, run with `--ignore-quiet` | one priority-5 CRIT; a re-run sends nothing (dedup); restoring the config sends one RESOLVED |
-| T7 | T6 with warn only, between 23:00 and 07:30 | nothing at night; one digest after 07:30 |
+| T7 | T6 with warn only, between 23:00 and 07:00 | nothing at night; one digest after 07:00 |
 | T8 | `docker stop ntfy` for one run, then start it | `hb-nerv` gets `/fail` and an email arrives; the next run delivers the retried alert |
 | T9 | `systemctl --user stop nerv-alert.timer` for 25 min | "hb-nerv is DOWN" email after 5 + 15 min; restarting gives "UP" |
 | T10 | smartd `-M test` (see the hook header) | one test message per device, priority 3 |
