@@ -193,10 +193,12 @@ Authorized owner browsers use the arr and qBittorrent UIs without individual log
 #### DNS on the AT-Field
 
 - **Tailnet DNS (Tailscale admin console):** the global nameserver is AdGuard on nerv's AT-Field IP, with **Override DNS** on and **Use with exit node** on. Every tailnet device, including one using an exit node, gets ad blocking and `*.geo-front.net` resolution.
+- **Split DNS for `geo-front.net` (2026-12-07):** a second Tailscale nameserver, `1.1.1.1` (custom), restricted to `geo-front.net`, with **Use with exit node** on. Tailnet devices resolve every `*.geo-front.net` name through public DNS, not AdGuard, so CASPER (Cloudflare-hosted) resolves even when nerv or AdGuard is down. Tested: CASPER loaded with AdGuard stopped. Public Cloudflare DNS holds a wildcard `*.geo-front.net` -> AT-Field IPv4, plus specific records for externally hosted sites (specific records win over the wildcard).
+- **Adding a `geo-front.net` site:** hosted elsewhere (Cloudflare Workers/Pages, like CASPER): create its record in Cloudflare and nothing else. Hosted on nerv: no DNS record (the wildcard covers it); add Traefik labels per `docs/playbooks/ADD_SERVICE.md`. The AdGuard `*.geo-front.net` rewrite (and its `casper` A/AAAA pass-through exceptions, added 2026-12-07) now only affect clients that query AdGuard directly.
 - **nerv itself** runs `tailscale set --accept-dns=false`. Otherwise nerv would depend on its own AdGuard for DNS.
 - **Why "Use with exit node" is required:** Gluetun's resolver refuses `geo-front.net` answers (DNS rebinding protection: the answer is a private-range address). Without the tailnet nameserver, a device on nerv-vpn could not resolve the services.
 - **Lesson (2026-12-07):** Docker containers copy the host resolver when they start. After any change to nerv's own DNS, restart the containers, or they keep a stale upstream and return SERVFAIL. Exclude vpn, vpn-exit, qbittorrent and nerv-vpn-ts from that restart: they use Gluetun's DNS and are not affected. Never run a blanket `docker restart $(docker ps -q)`; if vpn ever needs a restart, use the vpn → wait healthy → qbittorrent (and vpn-exit → wait healthy → nerv-vpn-ts) sequence above.
-- **If nerv is down, tailnet devices lose DNS.** Turn Tailscale off on the device until nerv is back. Warn the owner before planned maintenance.
+- **If nerv is down, tailnet devices lose DNS for everything except `geo-front.net` names** (those go to 1.1.1.1). Turn Tailscale off on the device until nerv is back. Warn the owner before planned maintenance.
 
 ### Active Services
 

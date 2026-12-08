@@ -200,6 +200,7 @@ Expected downtime: about 5–10 minutes for all web UIs and LAN DNS through AdGu
         docker ps --format '{{.Names}} {{.Status}}' | grep -v healthy   # wait until only non-healthcheck containers remain
 
 - **W7. AdGuard rewrite** **[OWNER or API]**: change `*.geo-front.net` from `<LAN IP>` to `<ATFIELD_BIND_IPV4>`. Repoint rather than delete: the answer then stays local if the WAN or upstream DNS is down. Use the UI from a tailnet device (`https://dns.geo-front.net`), or the API `PUT /control/rewrite/update` with `{"target":{…old…},"update":{…new…}}`. Check with `dig +short @<LAN IP> sonarr.geo-front.net` (expect the AT-Field IPv4).
+  - **Since 2026-12-07, tailnet devices no longer use this rewrite for `geo-front.net`:** Tailscale split DNS sends `geo-front.net` to `1.1.1.1` (Use with exit node on), and public Cloudflare DNS has the same wildcard to the AT-Field IPv4. Externally hosted subdomains (e.g. CASPER on Cloudflare) need only their Cloudflare record. Keep this rewrite as the local answer for clients that query AdGuard directly. If it is ever rolled back to the LAN IP, also remove the split-DNS nameserver.
 - **W8. Acceptance matrix** (below), all rows except the qBittorrent no-login row.
 - **W8a. `bw` through the admin tier.** On nerv, a real sync must succeed:
 
