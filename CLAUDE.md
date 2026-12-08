@@ -310,7 +310,7 @@ Which exit node to pick on a device:
 | Exit node | Use it for | Sites see |
 |---|---|---|
 | None | Everyday use; ads are still blocked via AdGuard | Your current network |
-| **nerv-vpn** | Privacy from the local network/ISP (cafés, travel, any untrusted Wi-Fi) | AirVPN (e.g. server "Helvetios") |
+| **nerv-vpn** | Privacy from the local network/ISP (cafés, travel, any untrusted Wi-Fi) | AirVPN (city set by `AIRVPN_CITY` in `.env`) |
 | **nerv** | Appearing at home: streaming services, home-region sites | The home IP |
 
 - Streaming services often block VPN IPs, so use **nerv** (not nerv-vpn) for them.

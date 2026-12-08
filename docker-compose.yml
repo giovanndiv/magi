@@ -487,6 +487,12 @@ services:
       - WIREGUARD_PRESHARED_KEY=${AIRVPN_PRESHARED_KEY}
       - WIREGUARD_ADDRESSES=${AIRVPN_ADDRESSES}
       - SERVER_COUNTRIES=${AIRVPN_COUNTRY}
+      # Pin the city: without it Gluetun picks any US server (it landed on Los
+      # Angeles, ~70 ms from nerv). New York City is ~5 ms. Name must match
+      # Gluetun's servers.json "city" exactly and be a city within
+      # AIRVPN_COUNTRY (no match = Gluetun exits, kill switch holds). Empty =
+      # whole country.
+      - SERVER_CITIES=${AIRVPN_CITY:-}
       - FIREWALL_VPN_INPUT_PORTS=${AIRVPN_PORT}
       - TZ=${TIMEZONE}
     volumes:
