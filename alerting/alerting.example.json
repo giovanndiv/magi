@@ -1,0 +1,49 @@
+{
+  "_comment": "Copy to alerting/alerting.json (gitignored) and fill <DISK1_SERIAL>. No secrets here: NTFY_URL, NTFY_TOKEN and HC_PING_KEY live in ~/.config/nerv-alert/env (mode 600).",
+  "timezone": "America/New_York",
+  "state_file": "~/.local/state/nerv-alert/state.json",
+  "first_run_lookback_s": 600,
+  "click_url": "https://magi.geo-front.net",
+  "heartbeat_slug": "hb-nerv",
+  "quiet_hours": {"start": "23:00", "end": "07:30", "bypass_min_prio": 5},
+  "renotify_h": {"crit": 6, "warn": 24, "info": 24},
+  "filesystems": [
+    {"label": "boot-nvme", "path": "/", "warn_pct": 85, "crit_pct": 93},
+    {"label": "pool", "path": "/mnt/data", "fstype": "fuse.mergerfs", "warn_pct": 85, "crit_pct": 95},
+    {"label": "disk1", "path": "/mnt/disk1", "fstype": "ext4", "warn_pct": 90, "crit_pct": 97}
+  ],
+  "smart_devices": [
+    {"label": "disk1", "path": "/dev/disk/by-id/ata-WDC_WUH721414ALE604_<DISK1_SERIAL>", "temp_warn_c": 55},
+    {"label": "nvme", "path": "/dev/nvme0", "temp_warn_c": 70}
+  ],
+  "crc_baseline": {"disk1": 0},
+  "nvme_wear_warn_pct": 80,
+  "containers_expected_running": ["traefik", "adguardhome", "vaultwarden", "vaultwarden-backup", "vpn", "qbittorrent",
+    "vpn-exit", "nerv-vpn-ts", "prowlarr", "sonarr", "sonarr-anime", "radarr", "radarr-anime", "bazarr", "jellyfin",
+    "seerr", "autobrr", "homepage", "autoheal", "watchtower", "ntfy"],
+  "containers_critical": ["traefik", "adguardhome", "vaultwarden", "vpn", "qbittorrent", "ntfy"],
+  "restart_loop": {"window_min": 60, "min_dies": 3},
+  "egress_probe_url": "https://cloudflare.com/cdn-cgi/trace",
+  "tunnels": [
+    {"label": "vpn", "gluetun": "vpn", "consumer": "qbittorrent"},
+    {"label": "vpn-exit", "gluetun": "vpn-exit", "consumer": "nerv-vpn-ts", "optional": true}
+  ],
+  "pt": {"category": "pt-fl", "min_seed_hours": 264, "min_ratio": 1.05, "stalled_dl_hours": 2},
+  "ingress": {
+    "dns_probe_host": "magi.geo-front.net",
+    "adguard_server": "atfield",
+    "adguard_probe_name": "debian.org",
+    "public_resolver": "1.1.1.1",
+    "https_probes": [
+      ["magi.geo-front.net", "/", false],
+      ["vaultwarden.geo-front.net", "/alive", true],
+      ["dns.geo-front.net", "/", false],
+      ["jellyfin.geo-front.net", "/health", false],
+      ["ntfy.geo-front.net", "/v1/health", false]
+    ]
+  },
+  "cert": {"warn_days": 21, "crit_days": 10},
+  "restic": {"log": "~/backups/restic-magi.log", "warn_h": 26, "crit_h": 50},
+  "vw_backup": {"container": "vaultwarden-backup", "check_every_h": 6, "warn_h": 30, "crit_h": 54},
+  "disabled_checks": []
+}

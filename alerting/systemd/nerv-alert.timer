@@ -1,0 +1,13 @@
+# systemd user timer (gendo): ~/.config/systemd/user/nerv-alert.timer
+# Every 5 minutes. Linger is enabled for gendo, so it runs without a login.
+[Unit]
+Description=nerv-alert every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+RandomizedDelaySec=20s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

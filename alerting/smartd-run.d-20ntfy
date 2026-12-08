@@ -1,0 +1,29 @@
+#!/bin/sh
+# smartd -> ntfy hook. Install as /etc/smartmontools/run.d/20ntfy (root, 755).
+#
+# Debian's smartd.conf already has
+#   DEVICESCAN ... -m root -M exec /usr/share/smartmontools/smartd-runner
+# and smartd-runner runs `run-parts /etc/smartmontools/run.d`, so no smartd.conf
+# change is needed. run-parts only runs names matching ^[a-zA-Z0-9_-]+$: keep the
+# installed name "20ntfy" (no dot or extension).
+#
+# smartd sets SMARTD_DEVICE, SMARTD_FAILTYPE, SMARTD_MESSAGE and SMARTD_TFIRST
+# (man smartd.conf, -M exec).
+# Needs /etc/smartmontools/ntfy.env (root:root 600):
+#   NTFY_URL=https://ntfy.geo-front.net/nerv-alerts
+#   NTFY_TOKEN=<publisher token>
+# The token goes to curl through a private header file, never argv.
+# Test: add `-M test` to the DEVICESCAN line, `sudo systemctl restart smartd`
+# (one test message per device), then remove it again.
+set -u
+. /etc/smartmontools/ntfy.env
+HDR=$(umask 077 && mktemp) || exit 0
+trap 'rm -f "$HDR"' EXIT
+printf 'Authorization: Bearer %s\n' "$NTFY_TOKEN" > "$HDR"
+case "${SMARTD_FAILTYPE:-}" in EmailTest) PRIO=3 ;; *) PRIO=5 ;; esac
+curl -fsS -m 15 -H @"$HDR" \
+  -H "Title: nerv SMART ${SMARTD_FAILTYPE:-alert} on ${SMARTD_DEVICE:-?}" \
+  -H "Priority: $PRIO" -H "Tags: floppy_disk,rotating_light" \
+  --data-binary "${SMARTD_MESSAGE:-no message} (first seen ${SMARTD_TFIRST:-?})" \
+  "$NTFY_URL" >/dev/null || true
+exit 0

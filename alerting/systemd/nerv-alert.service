@@ -1,0 +1,14 @@
+# systemd user unit (gendo): ~/.config/systemd/user/nerv-alert.service
+# Read-only checks; posts problems to ntfy; pings Healthchecks.io.
+# Exit 1/2 = warn/crit present (not a unit failure). Exit 3 = script error,
+# so no heartbeat is sent and Healthchecks.io alerts after the grace time.
+[Unit]
+Description=nerv-alert checks (ntfy + Healthchecks.io heartbeat)
+After=network-online.target
+
+[Service]
+Type=oneshot
+SuccessExitStatus=1 2
+TimeoutStartSec=240
+ExecStart=/usr/bin/python3 -I %h/magi/alerting/nerv_alert.py --config %h/magi/alerting/alerting.json --env %h/.config/nerv-alert/env
+Nice=10

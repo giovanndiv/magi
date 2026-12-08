@@ -42,7 +42,7 @@
 - **Router DHCP reservation for nerv**: nerv's LAN address comes from DHCP and changed once already (the old AdGuard rewrite pointed at a dead address). Reserve it on the router. Optional: use AdGuard as the LAN DNS for devices not on the AT-Field.
 - **Rotate the zip password and the `bw` service password** to long random values (both are short today, and the backup zip uses weak ZipCrypto). Update the off-server copies (owner-held copies) and the "nerv recovery secrets" item.
 - **Install the Renovate GitHub app** for image and action update PRs (the local update-automation draft waits for it).
-- **Phone alerts**: create a Healthchecks.io account and wire the drafted alerting (backup freshness, container health) to the phone.
+- **Phone alerts**: create a Healthchecks.io account and wire the drafted alerting (backup freshness, container health) to the phone. PR feat/alerting adds ntfy, `alerting/nerv_alert.py` and the Healthchecks.io wiring; owner steps in `alerting/README.md`.
 - **UPS for nerv**: a power outage on 2026-12-02 caused an unclean shutdown. disk1 came back clean, but the pool will hold real data soon.
 - **Storage rebuild follow-ups** (see `~/storage-rebuild-checkpoint.md`):
   - Bring homepage back. It mounts /mnt/data, so the pool must be up.

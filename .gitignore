@@ -68,3 +68,14 @@ magi.code-workspace
 # General
 .DS_Store
 /tailscale-vpn/
+
+# ntfy server config (hashes, tokens), message cache and user db (server-only)
+/ntfy/server.yml
+/ntfy/cache/
+/ntfy/lib/
+
+# nerv-alert live config (disk serials; server-only)
+/alerting/alerting.json
+
+# Python bytecode
+__pycache__/

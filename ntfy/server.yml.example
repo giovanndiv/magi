@@ -1,0 +1,28 @@
+# ntfy server config -> ${CONFIG_ROOT}/ntfy/server.yml (mode 600, owner USER_ID). PLACEHOLDERS ONLY.
+# Option names and formats: https://docs.ntfy.sh/config/ (checked 2026-12-07).
+base-url: "https://ntfy.geo-front.net"   # must match what the phone subscribes to
+behind-proxy: true                        # Traefik in front: rate limits use X-Forwarded-For, not one shared IP
+cache-file: "/var/cache/ntfy/cache.db"    # persistent cache (default: in memory)
+cache-duration: "72h"                     # the phone can catch up after 3 days away (default 12h)
+auth-file: "/var/lib/ntfy/user.db"
+auth-default-access: "deny-all"           # nothing readable or writable without a login/token
+enable-login: true                        # owner can log in to the web app
+# iOS instant notifications for a self-hosted server: ntfy.sh only receives a poll
+# request (message ID + hash of the topic URL); the iPhone then fetches the real
+# message from THIS server over the AT-Field. Remove for Android-only.
+upstream-base-url: "https://ntfy.sh"
+# Format <username>:<bcrypt-hash>:<role>. Generate a hash interactively:
+#   docker run --rm -it binwiederhier/ntfy:v2.38.3 user hash
+auth-users:
+  - "owner:<BCRYPT_HASH_OF_OWNER_PASSWORD>:admin"
+  - "nerv-publisher:<BCRYPT_HASH_OF_RANDOM_UNUSED_PASSWORD>:user"
+# Format <username>:<topic-pattern>:<access>. wo = write-only: publishers cannot read alerts back.
+auth-access:
+  - "nerv-publisher:nerv-alerts:wo"
+# Format <username>:<token>[:<label>]. Tokens start with tk_ and are 32 characters:
+#   docker run --rm binwiederhier/ntfy:v2.38.3 token generate
+# A token carries all the rights of its user, so apps and scripts get the
+# publisher token (write-only, one topic) and only the phone gets the owner token.
+auth-tokens:
+  - "owner:<TK_OWNER_PHONE>:phone"
+  - "nerv-publisher:<TK_PUBLISHER>:nerv-alert and apps"
