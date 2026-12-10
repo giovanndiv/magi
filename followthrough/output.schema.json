@@ -4,7 +4,7 @@
   "required": ["send", "title", "body", "first_move", "items", "close_these"],
   "properties": {
     "send": {"type": "boolean"},
-    "title": {"type": "string", "maxLength": 60},
+    "title": {"type": "string", "maxLength": 40},
     "body": {"type": "string", "maxLength": 200},
     "first_move": {"type": "string", "maxLength": 80},
     "items": {
