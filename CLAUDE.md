@@ -223,7 +223,7 @@ All services accessible via subdomain routing on `geo-front.net`:
 | Profilarr | profilarr.geo-front.net | Quality profile management (replacing Recyclarr) |
 | Flaresolverr/Byparr | (internal only) | Cloudflare bypass, port 8191 |
 | Kavita | kavita.geo-front.net | Manga library and reader (profile `kavita`), reads `/mnt/data/media/manga` read-only |
-| Suwayomi | suwayomi.geo-front.net | Manga downloader, Tachiyomi/Mihon extensions (profile `suwayomi`), writes CBZ to `/mnt/data/media/manga`; runs as fixed UID 1000, no app login (AT-Field admin allowlist only) |
+| Suwayomi | suwayomi.geo-front.net | Manga downloader, Tachiyomi/Mihon extensions (profile `suwayomi`), writes CBZ to `/mnt/data/media/manga`; runs as fixed UID 1000, no app login (AT-Field admin allowlist only). Needs the `flaresolverr` profile for Cloudflare-protected sources. Pre-create `/mnt/data/media/manga` owned by `USER_ID` before first start |
 
 ### Optional Services via Profiles
 
@@ -393,7 +393,8 @@ Set up 2026-12-06 to build ratio on one PT by grabbing fresh freeleech releases.
 └── media/          ← Sonarr/Radarr move files here via hardlink
     ├── movies/
     ├── tv/
-    └── music/
+    ├── music/
+    └── manga/      ← Suwayomi writes CBZ here; Kavita reads it (read-only)
 ```
 
 ### Homepage Integration

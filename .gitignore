@@ -58,8 +58,6 @@ ansible/*.retry
 
 # Dozzle data dir (contains users.yml with hashed credentials, server-only)
 /dozzle/
-/kavita/
-/suwayomi/
 
 # Editor swap files
 *.swp
@@ -81,3 +79,7 @@ magi.code-workspace
 
 # Python bytecode
 __pycache__/
+
+# Manga stack config dirs (kavita, suwayomi)
+/kavita/
+/suwayomi/
