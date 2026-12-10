@@ -222,11 +222,13 @@ All services accessible via subdomain routing on `geo-front.net`:
 | AdGuard Home | dns.geo-front.net | DNS and ad blocking |
 | Profilarr | profilarr.geo-front.net | Quality profile management (replacing Recyclarr) |
 | Flaresolverr/Byparr | (internal only) | Cloudflare bypass, port 8191 |
+| Kavita | kavita.geo-front.net | Manga library and reader (profile `kavita`), reads `/mnt/data/media/manga` read-only |
+| Suwayomi | suwayomi.geo-front.net | Manga downloader, Tachiyomi/Mihon extensions (profile `suwayomi`), writes CBZ to `/mnt/data/media/manga`; runs as fixed UID 1000, no app login (AT-Field admin allowlist only) |
 
 ### Optional Services via Profiles
 
 Some services in `docker-compose.yml` require enabling via `COMPOSE_PROFILES`:
-`lidarr`, `sabnzbd`, `flaresolverr`, `calibre-web`, `suggestarr`, `cross-seed`, `cleanuparr`, `dozzle`
+`lidarr`, `sabnzbd`, `flaresolverr`, `calibre-web`, `suggestarr`, `cross-seed`, `cleanuparr`, `dozzle`, `kavita`, `suwayomi`
 
 ### Hardware-Specific Overrides
 
