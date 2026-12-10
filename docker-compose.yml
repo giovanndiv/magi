@@ -849,6 +849,87 @@ services:
       - homepage.widget.password=${CALIBRE_PASSWORD}
     profiles:
       - calibre-web
+  kavita:
+    # Manga/comics library server and reader (manga stack, with suwayomi).
+    image: lscr.io/linuxserver/kavita:v0.9.1.4-ls135
+    container_name: kavita
+    environment:
+      - PUID=${USER_ID}
+      - PGID=${GROUP_ID}
+      - TZ=${TIMEZONE}
+    volumes:
+      - ${CONFIG_ROOT:-.}/kavita:/config
+      # Suwayomi writes here; Kavita only reads. Pre-create on the host before
+      # first start (otherwise Docker creates it root-owned and Suwayomi cannot write):
+      #   sudo mkdir -p /mnt/data/media/manga && sudo chown ${USER_ID}:${GROUP_ID} /mnt/data/media/manga
+      - ${DATA_ROOT}/media/manga:/manga:ro
+    restart: always
+    logging: *default-logging
+    healthcheck:
+      # curl, not wget: this image ships curl only (checked 2026-12-10).
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:5000/api/health"]
+      interval: 1m
+      timeout: 10s
+      start_period: 1m
+      retries: 3
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.kavita.middlewares=at-field-admin@docker
+      - traefik.http.routers.kavita.rule=Host(`${KAVITA_HOSTNAME}`)
+      - traefik.http.routers.kavita.tls=true
+      - traefik.http.routers.kavita.tls.certresolver=myresolver
+      - traefik.http.services.kavita.loadbalancer.server.port=5000
+      - homepage.group=Media
+      - homepage.name=Kavita
+      - homepage.icon=kavita.png
+      - homepage.href=https://${KAVITA_HOSTNAME}
+      - homepage.description=Manga library and reader
+    profiles:
+      - kavita
+  suwayomi:
+    # Manga downloader (Tachiyomi/Mihon extensions). Follows series, saves CBZ for Kavita.
+    # Image runs as fixed UID/GID 1000 (no PUID/PGID support). It matches USER_ID/GROUP_ID
+    # on nerv (1000); if those ever change, Suwayomi and Kavita will disagree on file ownership.
+    image: ghcr.io/suwayomi/suwayomi-server:v2.4.2373
+    container_name: suwayomi
+    environment:
+      - TZ=${TIMEZONE}
+      - DOWNLOAD_AS_CBZ=true
+      # No app login: access control is Traefik's at-field-admin allowlist, like the arrs.
+      # (Its API is reachable unauthenticated from other containers on nerv, same as the arrs.)
+      - AUTH_MODE=none
+      # Needs the `flaresolverr` profile (Byparr) in COMPOSE_PROFILES; without it,
+      # Cloudflare-protected sources fail with DNS errors.
+      - FLARESOLVERR_ENABLED=true
+      - FLARESOLVERR_URL=http://flaresolverr:8191
+      - JAVA_TOOL_OPTIONS=-Xmx1g
+    volumes:
+      # Order matters (upstream README): downloads must come before the data dir.
+      - ${DATA_ROOT}/media/manga:/home/suwayomi/.local/share/Tachidesk/downloads
+      - ${CONFIG_ROOT:-.}/suwayomi:/home/suwayomi/.local/share/Tachidesk
+    restart: always
+    logging: *default-logging
+    healthcheck:
+      # curl, not wget: this image ships curl only (checked 2026-12-10).
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:4567/api/v1/settings/about"]
+      interval: 1m
+      timeout: 10s
+      start_period: 2m
+      retries: 3
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.suwayomi.middlewares=at-field-admin@docker
+      - traefik.http.routers.suwayomi.rule=Host(`${SUWAYOMI_HOSTNAME}`)
+      - traefik.http.routers.suwayomi.tls=true
+      - traefik.http.routers.suwayomi.tls.certresolver=myresolver
+      - traefik.http.services.suwayomi.loadbalancer.server.port=4567
+      - homepage.group=Media
+      - homepage.name=Suwayomi
+      - homepage.icon=suwayomi.png
+      - homepage.href=https://${SUWAYOMI_HOSTNAME}
+      - homepage.description=Manga downloader
+    profiles:
+      - suwayomi
   homepage:
     image: ghcr.io/gethomepage/homepage:v2.9.1
     container_name: homepage
