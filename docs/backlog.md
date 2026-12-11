@@ -54,7 +54,7 @@
     - Deal with Seerr's Media Availability Sync (still enabled, daily 05:00) before recreating seerr.
     - Recreate the removed storage containers: sonarr, sonarr-anime, radarr, radarr-anime, bazarr, qbittorrent, unpackerr, jellyfin, homepage and seerr; cross-seed only if its profile is re-enabled.
 - **Open question: USER_ID.** CLAUDE.md says USER_ID/GROUP_ID should match shinji, and the TRaSH chown example uses shinji. But `.env` has USER_ID=1000 (gendo), the pool roots are owned 1000:1000, and Known Issues → Permissions says containers run as gendo. Decide which is correct and fix the other.
-- Flaresolverr/Byparr healthcheck: the running container's healthcheck calls curl with a 15m interval (contradicts the wget convention and the "Byparr: removed broken compose healthcheck" note). Check what image and healthcheck are actually deployed.
+- ✓ Flaresolverr/Byparr healthcheck checked 2026-12-10: there is no compose override. The curl check is the image's own built-in HEALTHCHECK (byparr:3.1.1 ships curl), and the container is healthy. Nothing to change: built-in healthchecks are kept, per the convention.
 - Consider upgrading RAM from 16GB if running LLM (Ollama) in future
 - Autobrr IRC announce: configure IRC announce for private trackers A and B in autobrr Settings → IRC. Then create filters routing TV/anime/movies to correct arr instances.
 - qBittorrent seeding rules: verify minimum seed time and ratio are set correctly for each private tracker category to avoid HnR violations (seed per each tracker's rules).
@@ -114,7 +114,7 @@
 - Quality Definitions: 1080p max sizes set 2026-12-06 from real release samples, not TRaSH (MiB/min; preferred = max). Radarr: WEBDL/WEBRip-1080p 180, Bluray-1080p 260. Sonarr: WEBDL/WEBRip-1080p 130. Radarr Anime: WEBDL/WEBRip-1080p 150, Bluray-1080p 260. Sonarr Anime unchanged (WEB 130, Bluray 155, HDTV 125); anime TV was not tuned, by owner decision. Min sizes unchanged. Upgrades stay off on all four profiles. ✔
 - Radarr auto-upgrades: verify "Upgrades Allowed" is disabled / the upgrade cutoff is set in the Movies 1080p profile (fix applied — confirm it stuck) so upgrade churn does not burn PT download credit and ratio.
 - Rotate the Prowlarr API key — it was pasted into a chat session during cross-seed configuration.
-- Unpackerr: add Sonarr Anime and Radarr Anime instances to docker-compose.yml environment variables.
+- ✓ Unpackerr: Sonarr Anime and Radarr Anime instances are configured (`UN_SONARR_1_*`, `UN_RADARR_1_*`).
 - First real run of CONFIGURE_SERVICE: use it on the next genuinely config-driven service (e.g. a Recyclarr/Profilarr sync config) as its validation-and-hardening pass.
 - Bazarr: fixed — was using opensubtitles.org credentials instead of opensubtitles.com. Account created on .com, authentication now working.
 - Sonarr Anime: when adding series, always set Series Type to Anime (not Standard). Also set default Series Type to Anime in Seerr → Settings → Sonarr Anime instance.
@@ -135,7 +135,7 @@
 - Recyclarr: being replaced by Profilarr — do not use. Media naming was configured and is still active in arr instances.
 - Flaresolverr: replaced with Byparr (ghcr.io/thephaseless/byparr:latest), running on port 8191 ✓
 - Watchtower: configured with WATCHTOWER_SCHEDULE=0 0 3 * * * (3am daily), TZ, and WATCHTOWER_CLEANUP. Debug mode removed. Automated image updates active.
-- Byparr: removed broken compose healthcheck (curl not in image). Byparr has a built-in healthcheck at /health — no override needed.
+- Byparr: removed the compose healthcheck override. Byparr has a built-in healthcheck at /health (the image ships curl for it), so no override is needed.
 - Watchtower scheduling and unattended-upgrades for apt: add to backlog as future automation items.
 - Test download: verified end to end with The Lighthouse ✓
 - Homepage: NGE theming - NERV terminal aesthetic, orange/black color scheme,
@@ -155,7 +155,7 @@
     /mnt/data/torrents)
   - seerr config directory pre-creation with correct ownership
 - Test and validate full Ansible playbook end-to-end on a fresh Debian install
-- Fix the review-bot poll loop detection in all three playbooks — "Claude finished" appears in the placeholder comment, so the loop can break early. Detect a real review by run duration or by the presence of actual review content.
+- ✓ Review-bot poll loop fixed 2026-12-10: `scripts/claude-review.sh` waits for the claude.yml run instead of the "Claude finished" string. CLAUDE.md and all three playbooks use it.
 - Evaluate Dependabot for GitHub Action version updates. Actions were briefly SHA-pinned during the review-bot debugging and then reverted to floating tags (the pin was based on a wrong diagnosis). Floating tags are fine, but Dependabot would surface new versions as reviewable PRs rather than swapping them in silently.
 
 #### Done
@@ -241,13 +241,13 @@ For hardlinks to work, both the download client and arr apps must share the same
 - WATCHTOWER_DEBUG=true causes watchtower to poll continuously and ignore WATCHTOWER_SCHEDULE. Always remove debug mode in production.
 
 ### GitHub Claude bot polling
-- The bot edits its comment in place as it works. Do not poll based on comment count. Poll based on comment body containing "Claude finished" which signals the review is complete.
+- The bot edits its comment in place as it works. Do not poll on comment count or on the "Claude finished" string (the placeholder contains it): use `scripts/claude-review.sh`, which waits for the workflow run.
 
 ### Claude review bot returns a stub and exits in ~2s
 The bot returning a stub ("I'll analyze this and get back to you") and exiting in ~2s is an **expired `CLAUDE_CODE_OAUTH_TOKEN`**, not an action-version problem. The workflow authenticates to GitHub fine (separate token) so it posts a placeholder comment, then fails to reach Anthropic and exits with a clean green run. Diagnose by checking the run log for `"total_cost_usd": 0` and `"is_error": true` — zero cost means the model was never invoked. Fix: regenerate the token (`claude setup-token`) and update the repo secret (`gh secret set CLAUDE_CODE_OAUTH_TOKEN`). Tokens expire roughly quarterly with no warning; the token was rotated on 2026-07-10. NOTE: a floating action tag moving is a plausible-looking red herring here — the v1 tag does move frequently, but read the error before theorizing about the environment.
 
 ### Review-bot poll-loop false positive
-The review bot posts "Claude finished" in its **placeholder** comment before it has actually reviewed. The standard poll loop in all three playbooks breaks on that string and can exit before a real review exists. Symptom: the loop returns instantly with a short comment. Verify with `gh run list --workflow=claude.yml --limit 2` — a real review takes minutes, a stub takes seconds. The detection logic needs fixing.
+The review bot posts "Claude finished" in its **placeholder** comment before it has actually reviewed. The old poll loop broke on that string and could exit before a real review existed. Fixed 2026-12-10: `scripts/claude-review.sh` waits for the claude.yml run started by the comment (runs triggered by the bot's own comments are skipped and ignored) and flags `"is_error": true` stubs.
 
 ### Git / GitHub
 - **Fork always defaults to upstream base on PR creation** — always use gh CLI:

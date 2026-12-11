@@ -127,17 +127,14 @@ approval:
 2. Open the PR:
    `gh pr create --base master --head chore/remove-<service> --title "chore: remove <service>"`
 
-3. Trigger the review: `gh pr comment --body "@claude review"`.
+3. Trigger the review and wait until it has really finished:
 
-4. Poll until the GitHub Claude bot finishes:
+       scripts/claude-review.sh <PR_NUMBER>
 
-       while true; do
-         COMMENT=$(gh pr view --json comments --jq '.comments[-1].body')
-         if echo "$COMMENT" | grep -q "Claude finished"; then
-           echo "Review complete:"; echo "$COMMENT"; break
-         fi
-         sleep 30
-       done
+   It waits for the claude.yml run, not for the "Claude finished" string,
+   which also appears in the bot's placeholder comment.
+
+4. If the script reports a stub review, fix the token first (see `docs/backlog.md`).
 
 5. Read the review. If there are high-level / blocking warnings (e.g. a dangling
    reference the inventory missed), resolve them within the removal's scope,
