@@ -95,6 +95,13 @@
   filters in autobrr when ready
 - Jellyfin anime plugins: Install AniDB and AniList plugins from Jellyfin plugin catalog
   for accurate anime metadata. Configure in anime library settings after installing.
+- **Deal watcher + social capture (feeds the owner's "discovery digest" vision; planned 2026-12-10):**
+  - Goal: fast alerts for short-lived freebies and promo codes (e.g. a free coffee code that is gone within an hour). Each alert says which brand app, if any, is needed to redeem.
+  - Sources: a few aggregators (Slickdeals, Hip2Save) plus deal and freebie accounts on X, Instagram and TikTok. Following individual brands is out of scope. The owner sends account handles as he finds them.
+  - Discovery (one-off, owner's computer): a Claude in Chrome or computer-use session, logged into burner accounts, finds the best food-deal and freebie accounts. The owner reviews the list. This runs on the owner's computer because nerv has no browser.
+  - Watching (always on, nerv): small scripts poll the chosen accounts every 1–2 minutes (twscrape for X, instaloader for Instagram, yt-dlp for TikTok, RSS for the aggregators). A cheap keyword filter runs first and AI only reads posts that pass it, so idle checks cost no AI usage. Alerts go to Telegram (Bit) or ntfy.
+  - Owner steps: create burner X, Instagram and TikTok accounts with a separate email and, where possible, no real phone number. Store their logins in Vaultwarden `services`, never in chat or the repo.
+  - Same scripts later capture the owner's saved and bookmarked posts into the discovery digest.
 
 #### Done
 - **Autobrr**: deployed, IRC connected, filters configured (Freeleech, TV→Sonarr, Movies→Radarr) ✓
