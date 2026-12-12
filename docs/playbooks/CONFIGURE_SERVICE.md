@@ -289,16 +289,14 @@ cap**. What is tracked vs. not:
 Steps: commit and push `feat/configure-<service>`, then:
 
 1. `gh pr create --base master --head feat/configure-<service> --title "feat: configure <service>"`
-2. `gh pr comment --body "@claude review"`
-3. Poll until the bot finishes:
+2. Request the review and wait until it has really finished:
 
-       while true; do
-         COMMENT=$(gh pr view --json comments --jq '.comments[-1].body')
-         if echo "$COMMENT" | grep -q "Claude finished"; then
-           echo "Review complete:"; echo "$COMMENT"; break
-         fi
-         sleep 30
-       done
+       scripts/claude-review.sh <PR_NUMBER>
+
+   It waits for the claude.yml run, not for the "Claude finished" string,
+   which also appears in the bot's placeholder comment.
+
+3. If the script reports a stub review, fix the token first (see `docs/backlog.md`).
 
 4. Read the review. Resolve blocking warnings within scope, push, and re-run the
    review + poll **once** more. **After two rounds:** clean → **Merge**;

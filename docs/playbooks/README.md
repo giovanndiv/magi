@@ -37,8 +37,9 @@ individual playbooks can rely on them rather than re-explaining each one:
 - **Valid server config.** `ssh gendo@nerv "cd ~/magi && docker compose config"`
   must succeed. **If it fails, fix that first** — a broken config breaks variable
   resolution for the whole stack, so no playbook proceeds until it is valid.
-- **`@claude` review loop with a two-round cap.** After opening the PR, trigger
-  `@claude review` and poll until the bot posts "Claude finished". Resolve
+- **`@claude` review loop with a two-round cap.** After opening the PR, run
+  `scripts/claude-review.sh <PR>`. It requests `@claude review` and waits for the
+  workflow run; never poll for "Claude finished", which the placeholder also contains. Resolve
   blocking warnings within scope, push, and re-run the review **once** more.
   After two rounds: clean → merge; warnings remaining → **STOP** and escalate.
   Never loop a third time.
