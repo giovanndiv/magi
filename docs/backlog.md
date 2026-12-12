@@ -146,7 +146,7 @@
 - Watchtower scheduling and unattended-upgrades for apt: add to backlog as future automation items.
 - Test download: verified end to end with The Lighthouse ✓
 - Homepage: NGE theming - NERV terminal aesthetic, orange/black color scheme,
-  themed service names (MAGI System title, Unit-01 for Jellyfin, etc)
+  themed service names (MAGI System title, etc)
 - qBittorrent: password changed ✓
 
 ### DevOps
