@@ -1,0 +1,29 @@
+# Homepage
+
+Dashboard at `magi.geo-front.net`. Services add themselves through Docker labels (`homepage.*`); the files here hold settings, information widgets and the theme.
+
+## How the config files work
+
+- Tracked templates live in `tpl/`. On start the container runs `cp -n /app/config/tpl/*.yaml /app/config`, which copies a template only if the live file does not exist yet.
+- The live files (`homepage/*.yaml`, `custom.css`, `custom.js`) are gitignored. A `git pull` never changes them. After a template changes, copy it over the live file by hand.
+- `{{HOMEPAGE_VAR_*}}` placeholders are filled in by Homepage at runtime from the container environment, so a copied template works as is.
+
+## MAGI / NERV theme
+
+- `tpl/settings.yaml`: dark theme, hairline cards, IBM Plex Mono for data, group order and icons.
+- `tpl/custom.css`: the palette (it overrides the `zinc` palette's CSS variables with NERV orange and violet black), hex-grid background, numbered group headings, cut-corner cards, red blinking tags for unhealthy containers.
+- `tpl/custom.js`: favicon plus a fixed status strip with three lamps. MELCHIOR-1 covers containers, BALTHASAR-2 service widget API errors, CASPER-3 ping and site monitors. A lamp turns red when the dashboard already shows a problem of that kind. It reads the rendered page only and makes no requests.
+- All graphics are original, drawn in CSS and inline SVG. No logos or artwork from the series are used.
+- `custom.css` is served without authentication (`/api/config/custom.css`): keep secrets and internal URLs out of it.
+
+### Apply or update the theme
+
+Back up the live files, copy the templates, then reload the page. Homepage reads these files on each request, so no container restart is needed:
+
+    cd ~/magi/homepage
+    mkdir -p ~/backups/homepage-pre-theme && cp settings.yaml custom.css custom.js ~/backups/homepage-pre-theme/
+    cp tpl/settings.yaml tpl/custom.css tpl/custom.js .
+
+If settings do not change after a reload, use the refresh icon at the bottom right of the dashboard, which clears Homepage's cached config.
+
+Roll back by copying the three files back from `~/backups/homepage-pre-theme/`.
