@@ -13,6 +13,8 @@ Dashboard at `magi.geo-front.net`. Services add themselves through Docker labels
 - `tpl/settings.yaml`: dark theme, hairline cards, IBM Plex Mono for data, group order and icons.
 - `tpl/custom.css`: the palette (it overrides the `zinc` palette's CSS variables with NERV orange and violet black), hex-grid background, numbered group headings, cut-corner cards, red blinking tags for unhealthy containers.
 - `tpl/custom.js`: favicon plus a fixed status strip with three lamps. MELCHIOR-1 covers containers, BALTHASAR-2 service widget API errors, CASPER-3 ping and site monitors. A lamp turns red when the dashboard already shows a problem of that kind. It reads the rendered page only and makes no requests.
+- Until the first container status loads (or 20 s pass), the lamps show amber SYNC rather than a false green.
+- **When bumping the homepage image pin**, re-check the selectors in `custom.js` and `custom.css` (class names such as `docker-status-*`, `service-card`, `service-block`, and the Tailwind `bg-rose-900` / `rose-500` classes used for errors) against the new release. If they stop matching, the lamps stay green without any error and the styling quietly drops.
 - All graphics are original, drawn in CSS and inline SVG. No logos or artwork from the series are used.
 - `custom.css` is served without authentication (`/api/config/custom.css`): keep secrets and internal URLs out of it.
 

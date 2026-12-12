@@ -13,6 +13,14 @@
    Read-only: it only inspects the page Homepage has rendered. It makes no
    network requests. The strip is appended to <body>, outside React's tree,
    so re-renders never remove it.
+
+   Until the first container status has loaded, the lamps show SYNC (amber)
+   instead of a false green. After 20 s they evaluate anyway, so a page with
+   no container-linked cards still settles.
+
+   The selectors below match Homepage v2.9.1 markup (including Tailwind colour
+   classes). Re-check them whenever the homepage image pin is bumped: if they
+   stop matching, the lamps stay green without any error.
    ========================================================================== */
 (function () {
   "use strict";
@@ -97,11 +105,11 @@
       el.className = "magi-node";
       el.id = "magi-node-" + n.key;
       el.setAttribute("data-short", n.short);
-      el.setAttribute("data-state", "ok");
+      el.setAttribute("data-state", "sync");
       var t = document.createElement("span");
       t.textContent = n.label;
       el.appendChild(t);
-      el.title = n.title + ": nominal";
+      el.title = n.title + ": synchronising";
       strip.appendChild(el);
     });
 
@@ -133,11 +141,25 @@
     return { melchior: containers, balthasar: apis, casper: monitors };
   }
 
+  var startedAt = Date.now();
+  var synced = false;
+
+  // Synced once any container status has left its initial "unknown" label,
+  // or after 20 s if nothing on the page is linked to a container.
+  function isSynced() {
+    if (synced) return true;
+    var loaded = document.querySelector('.docker-status:not([class*="docker-status-unknown"])');
+    synced = !!loaded || Date.now() - startedAt > 20000;
+    return synced;
+  }
+
   function update(clock) {
-    var res = evaluate();
+    var ready = isSynced();
+    var res = ready ? evaluate() : null;
     NODES.forEach(function (n) {
       var el = document.getElementById("magi-node-" + n.key);
       if (!el) return;
+      if (!ready) return;
       var bad = res[n.key];
       el.setAttribute("data-state", bad ? "alert" : "ok");
       el.title = n.title + (bad ? ": " + bad + " alert" + (bad === 1 ? "" : "s") : ": nominal");

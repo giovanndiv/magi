@@ -390,6 +390,12 @@ html.dark * {
   animation: magi-alert 1.1s steps(2, end) infinite;
 }
 
+#magi-strip .magi-node[data-state="sync"] {
+  border-color: rgb(255 190 90 / 0.5);
+  color: rgb(255 190 90);
+  animation: magi-alert 1.6s steps(2, end) infinite;
+}
+
 #magi-strip .magi-clock {
   color: rgb(255 190 90 / 0.8);
   min-width: 8ch;
