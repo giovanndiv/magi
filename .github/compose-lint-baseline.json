@@ -43,6 +43,9 @@
   "joplin-backup": {
     "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
   },
+  "kavita": {
+    "hc-curl": "image ships curl only, no wget (verified 2026-12-14); permanent exception"
+  },
   "lidarr": {
     "hc-curl": "pre-existing 2026-12-06; switch to wget or native check (backlog: Healthchecks)",
     "hc-no-start-period": "pre-existing 2026-12-06 (backlog: Healthchecks)",
@@ -74,6 +77,9 @@
   "suggestarr": {
     "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
   },
+  "suwayomi": {
+    "hc-curl": "image ships curl only, no wget (verified 2026-12-14); permanent exception"
+  },
   "tandoor": {
     "hc-no-start-period": "pre-existing 2026-12-06 (backlog: Healthchecks)",
     "hc-no-timeout": "pre-existing 2026-12-06 (backlog: Healthchecks)",
@@ -81,8 +87,5 @@
   },
   "tandoor-backup": {
     "image-unpinned": "pre-existing 2026-12-06; pin before next enable/upgrade (backlog: Pin remaining floating images)"
-  },
-  "vpn": {
-    "image-floating": "pre-existing 2026-12-06; partial tag, pin to a full version (backlog: Pin remaining floating images)"
   }
 }

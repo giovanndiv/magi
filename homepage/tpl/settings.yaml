@@ -1,18 +1,45 @@
 ---
 # For configuration options and examples, please see:
 # https://gethomepage.dev/en/configs/settings
+#
+# NERV / MAGI theme. The palette itself lives in custom.css (it overrides the
+# zinc palette's CSS variables), so `color` below is only the fallback seen if
+# custom.css fails to load. custom.js adds the MAGI status strip and favicon.
 
 title: {{HOMEPAGE_VAR_TITLE}}
+description: MAGI system // NERV HQ, GeoFront
 
 headerStyle: {{HOMEPAGE_VAR_HEADER_STYLE}}
+
+theme: dark
+color: zinc
+cardStyle: hairline
+blockStyle: refined
+font: plexData
+iconStyle: theme
+useEqualHeights: true
 
 layout:
   Media:
     style: row
-    columns: 3
+    columns: 4
+    icon: mdi-television-play
   Download:
     style: row
-    columns: 2
+    columns: 4
+    icon: mdi-download-network
+  Apps:
+    style: row
+    columns: 3
+    icon: mdi-apps
+  Utilities:
+    style: row
+    columns: 3
+    icon: mdi-tools
+  System:
+    style: row
+    columns: 3
+    icon: mdi-server
 
 quicklaunch:
   searchDescriptions: true
