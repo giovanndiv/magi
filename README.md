@@ -420,7 +420,7 @@ Enable DHCP Relay by setting `COMPOSE_PROFILES=adguardhome-dhcp`.
 #### Expose DNS Server with Tailscale
 
 Based on [Tailscale's documentation](https://tailscale.com/kb/1114/pi-hole), it is easy to use your AdGuard server everywhere.
-Just make sure that AdGuard Home listens to all interfaces.
+AdGuard Home's DNS ports are published only on `ATFIELD_BIND_IPV4`, so set it to the host's Tailscale IPv4. Devices outside Tailscale cannot use it for DNS.
 
 ### Calibre-Web
 
