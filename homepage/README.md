@@ -11,16 +11,16 @@ Dashboard at `magi.geo-front.net`. Services add themselves through Docker labels
 ## MAGI / NERV theme
 
 - `tpl/settings.yaml`: dark theme, hairline cards, IBM Plex Mono for data, group order and icons.
-- `tpl/custom.css`: the palette (it overrides the `zinc` palette's CSS variables with NERV orange and violet black), hex-grid background, numbered group headings, cut-corner cards, red blinking tags for unhealthy containers.
+- `tpl/custom.css`: the palette, GeoFront wallpaper under the hex grid, numbered group headings, cut-corner cards and red blinking tags for unhealthy containers.
 - `tpl/custom.js`: favicon plus a fixed status strip with three lamps. MELCHIOR-1 covers containers, BALTHASAR-2 service widget API errors, CASPER-3 ping and site monitors. A lamp turns red when the dashboard already shows a problem of that kind. It reads the rendered page only and makes no requests.
 - Until the first container status loads (or 20 s pass), the lamps show amber SYNC rather than a false green.
 - **When bumping the homepage image pin**, re-check the selectors in `custom.js` and `custom.css` (class names such as `docker-status-*`, `service-card`, `service-block`, and the Tailwind `bg-rose-900` / `rose-500` classes used for errors) against the new release. If they stop matching, the lamps stay green without any error and the styling quietly drops.
-- All graphics are original, drawn in CSS and inline SVG. No logos or artwork from the series are used.
+- The generated GeoFront wallpaper lives in `images/geofront.png`. Compose mounts it read-only under Homepage's public images directory. The remaining graphics are drawn in CSS and inline SVG.
 - `custom.css` is served without authentication (`/api/config/custom.css`): keep secrets and internal URLs out of it.
 
 ### Apply or update the theme
 
-Back up the live files, copy the templates, then reload the page. Homepage reads these files on each request, so no container restart is needed:
+For the first wallpaper deployment, run `docker compose up -d --no-deps homepage` from the stack root to pick up the image mount. Then back up the live files, copy the templates and reload the page:
 
     cd ~/magi/homepage
     mkdir -p ~/backups/homepage-pre-theme && cp settings.yaml custom.css custom.js ~/backups/homepage-pre-theme/

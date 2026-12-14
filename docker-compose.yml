@@ -945,6 +945,7 @@ services:
       - HOMEPAGE_ALLOWED_HOSTS=${HOSTNAME}
     volumes:
       - ${CONFIG_ROOT:-.}/homepage:/app/config
+      - ${CONFIG_ROOT:-.}/homepage/images:/app/public/images:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ${DATA_ROOT}:/data
     restart: always
