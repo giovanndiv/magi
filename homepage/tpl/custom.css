@@ -1,0 +1,428 @@
+/* ==========================================================================
+   MAGI // NERV theme for Homepage (v2.9.x)
+   --------------------------------------------------------------------------
+   Original artwork only: every shape here (hex grid, chevrons, scanlines,
+   the MAGI glyph in custom.js) is drawn from scratch in CSS/SVG. No logos,
+   screenshots or artwork from the series are used.
+
+   This file is served unauthenticated by Homepage (/api/config/custom.css):
+   never put secrets or internal URLs in it.
+   ========================================================================== */
+
+/* --- Palette ------------------------------------------------------------
+   Homepage colours everything through --color-50..900 ("R G B" triplets)
+   set by the .theme-<colour> class. settings.yaml fixes theme: dark and
+   color: zinc; this block replaces that palette. Light end = NERV terminal
+   orange (text in dark mode uses 200-300), dark end = command-room violet
+   black (page background is --color-800).                                  */
+html.dark,
+html.dark.theme-zinc {
+  --color-50: 255 246 232;
+  --color-100: 255 232 204;
+  --color-200: 255 204 150;
+  --color-300: 255 170 84;
+  --color-400: 255 138 28;
+  --color-500: 222 104 12;
+  --color-600: 86 44 104;
+  --color-700: 38 20 50;
+  --color-800: 12 7 18;
+  --color-900: 5 3 9;
+  --color-logo-start: 255 138 28;
+  --color-logo-stop: 196 40 40;
+
+  /* Theme accents used below */
+  --nerv-orange: 255 138 28;
+  --nerv-amber: 255 190 90;
+  --nerv-red: 232 40 48;
+  --nerv-green: 84 255 140;
+  --nerv-violet: 132 70 190;
+  --nerv-line: rgb(255 138 28 / 0.28);
+  --nerv-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --nerv-strip-h: 38px;
+}
+
+/* --- Page background ----------------------------------------------------
+   Layered: scanlines, hex grid, two soft glows, base violet-black.        */
+html.dark body {
+  background-color: rgb(var(--color-800));
+  background-image:
+    repeating-linear-gradient(0deg, rgb(0 0 0 / 0.18) 0 1px, transparent 1px 3px),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='97' viewBox='0 0 56 97'%3E%3Cg fill='none' stroke='%23ff8a1c' stroke-opacity='0.07' stroke-width='1'%3E%3Cpath d='M28 1 L55 16.5 L55 47.5 L28 63 L1 47.5 L1 16.5 Z'/%3E%3Cpath d='M28 63 L28 97 M1 16.5 L-26 1 M55 16.5 L82 1'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(ellipse 80% 60% at 85% -10%, rgb(var(--nerv-violet) / 0.28), transparent 70%),
+    radial-gradient(ellipse 70% 50% at 0% 110%, rgb(var(--nerv-red) / 0.14), transparent 70%);
+  background-attachment: fixed;
+}
+
+/* Vignette over everything, under content */
+html.dark body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / 0.55) 100%);
+  z-index: 0;
+}
+
+html.dark #page_wrapper {
+  z-index: 1;
+}
+
+/* Room for the fixed MAGI strip injected by custom.js */
+html.dark.magi-strip-on #inner_wrapper {
+  padding-top: var(--nerv-strip-h);
+}
+
+html.dark ::selection {
+  background: rgb(var(--nerv-orange) / 0.85);
+  color: rgb(var(--color-900));
+}
+
+/* --- Information widgets (top bar) ---------------------------------------*/
+html.dark #information-widgets {
+  position: relative;
+  border-bottom: 1px solid var(--nerv-line);
+  font-family: var(--nerv-mono);
+}
+
+html.dark #information-widgets::after {
+  /* hazard chevrons along the bottom edge */
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  height: 4px;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgb(var(--nerv-orange) / 0.55) 0 8px,
+    transparent 8px 16px
+  );
+  opacity: 0.6;
+}
+
+html.dark .information-widget-label {
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+/* --- Group headings -----------------------------------------------------
+   Numbered "sector" tags: 01 // MEDIA                                       */
+html.dark #layout-groups,
+html.dark #services,
+html.dark #bookmarks {
+  counter-reset: magi-sector;
+}
+
+html.dark .service-group-name,
+html.dark .bookmark-group-name {
+  counter-increment: magi-sector;
+  font-family: var(--nerv-mono);
+  font-weight: 500;
+  font-size: 0.95rem;
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  color: rgb(var(--nerv-amber));
+  align-items: center;
+}
+
+html.dark .service-group-name::before,
+html.dark .bookmark-group-name::before {
+  content: counter(magi-sector, decimal-leading-zero);
+  display: inline-block;
+  margin-right: 0.6em;
+  padding: 0.05em 0.5em 0.05em 0.4em;
+  background: rgb(var(--nerv-orange));
+  color: rgb(var(--color-900));
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 0.45em) 100%, 0 100%);
+}
+
+html.dark .service-group-name::after,
+html.dark .bookmark-group-name::after {
+  content: "";
+  flex: 1 1 auto;
+  min-width: 2rem;
+  height: 1px;
+  margin-left: 0.9em;
+  background: linear-gradient(90deg, var(--nerv-line), transparent);
+}
+
+html.dark .service-group-icon {
+  color: rgb(var(--nerv-orange));
+}
+
+/* --- Service and bookmark cards -----------------------------------------
+   Cut top-right corner, orange spine on the left, glow on hover.           */
+html.dark .service-card {
+  --cut: 12px;
+}
+
+html.dark .service-card {
+  position: relative;
+  background: linear-gradient(135deg, rgb(var(--color-700) / 0.82), rgb(var(--color-900) / 0.88)) !important;
+  border: 1px solid var(--nerv-line) !important;
+  border-left: 3px solid rgb(var(--nerv-orange) / 0.75) !important;
+  border-radius: 0 !important;
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%);
+  box-shadow: none !important;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+html.dark .service-card:hover {
+  border-color: rgb(var(--nerv-orange) / 0.7) !important;
+  border-left-color: rgb(var(--nerv-amber)) !important;
+  background: linear-gradient(135deg, rgb(var(--color-600) / 0.55), rgb(var(--color-900) / 0.9)) !important;
+  box-shadow: inset 0 0 22px rgb(var(--nerv-orange) / 0.12) !important;
+}
+
+/* the cut corner, drawn as a small orange triangle */
+html.dark .service-card::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--cut);
+  height: var(--cut);
+  background: linear-gradient(225deg, transparent 50%, rgb(var(--nerv-orange) / 0.8) 50% 58%, transparent 58%);
+  pointer-events: none;
+}
+
+html.dark .service-name {
+  font-family: var(--nerv-mono);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgb(var(--color-100));
+}
+
+html.dark .service-description {
+  color: rgb(var(--color-300) / 0.7);
+  font-size: 0.72rem;
+}
+
+html.dark .service-icon img,
+html.dark .bookmark-icon img {
+  filter: drop-shadow(0 0 4px rgb(var(--nerv-orange) / 0.25));
+}
+
+/* widget value blocks inside cards */
+html.dark .service-block {
+  border: 1px solid rgb(var(--nerv-orange) / 0.14);
+  border-radius: 0 !important;
+}
+
+/* leave highlighted blocks (good/warn/danger rules) to Homepage's colours */
+html.dark .service-block:not([data-highlight-level]) {
+  background: rgb(var(--color-900) / 0.6) !important;
+}
+
+html.dark .service-block:not([data-highlight-level]) .service-block-value {
+  color: rgb(var(--nerv-green));
+  text-shadow: 0 0 6px rgb(var(--nerv-green) / 0.35);
+}
+
+html.dark .service-block-label {
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+/* --- Container status tags --------------------------------------------- */
+html.dark .docker-status {
+  border-radius: 0 !important;
+  font-family: var(--nerv-mono);
+  letter-spacing: 0.1em;
+}
+
+html.dark .docker-status-running > div,
+html.dark .docker-status-healthy > div {
+  color: rgb(var(--nerv-green)) !important;
+}
+
+html.dark [class*="docker-status-unhealthy"],
+html.dark [class*="docker-status-exited"],
+html.dark [class*="docker-status-dead"],
+html.dark [class*="docker-status-restarting"],
+html.dark [class*="docker-status-not-found"],
+html.dark [class*="docker-status-error"] {
+  background: rgb(var(--nerv-red) / 0.85) !important;
+  animation: magi-alert 1.1s steps(2, end) infinite;
+}
+
+html.dark [class*="docker-status-unhealthy"] > div,
+html.dark [class*="docker-status-exited"] > div,
+html.dark [class*="docker-status-dead"] > div,
+html.dark [class*="docker-status-restarting"] > div,
+html.dark [class*="docker-status-not-found"] > div,
+html.dark [class*="docker-status-error"] > div {
+  color: #fff !important;
+}
+
+/* API error banner inside a card */
+html.dark .service-card details > summary {
+  border-radius: 0 !important;
+  background: repeating-linear-gradient(-45deg, rgb(var(--nerv-red) / 0.85) 0 10px, rgb(120 10 20 / 0.85) 10px 20px) !important;
+  color: #fff !important;
+  font-family: var(--nerv-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+@keyframes magi-alert {
+  50% {
+    filter: brightness(0.55);
+  }
+}
+
+/* --- Bookmarks ---------------------------------------------------------- */
+html.dark .bookmark > a {
+  border-radius: 0 !important;
+  border: 1px solid var(--nerv-line);
+  font-family: var(--nerv-mono);
+}
+
+html.dark .bookmark > a:hover {
+  border-color: rgb(var(--nerv-orange) / 0.7);
+}
+
+html.dark .bookmark-icon {
+  border-radius: 0 !important;
+}
+
+/* --- Tabs (only rendered if tabs are ever configured) ------------------- */
+html.dark #myTab button {
+  border-radius: 0 !important;
+  font-family: var(--nerv-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+}
+
+/* --- Footer ------------------------------------------------------------- */
+html.dark #footer {
+  font-family: var(--nerv-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: rgb(var(--color-300) / 0.55);
+}
+
+html.dark #footer::before {
+  content: "MAGI // all systems under supervision";
+  display: block;
+  font-size: 0.65rem;
+  color: rgb(var(--nerv-orange) / 0.5);
+  margin-bottom: 0.5rem;
+}
+
+/* --- Scrollbar ---------------------------------------------------------- */
+html.dark * {
+  scrollbar-color: rgb(var(--nerv-orange) / 0.5) rgb(var(--color-900));
+}
+
+/* --- MAGI status strip (element created by custom.js) ------------------- */
+#magi-strip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--nerv-strip-h, 38px);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 16px;
+  box-sizing: border-box;
+  font-family: var(--nerv-mono, monospace);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgb(255 190 90);
+  background: linear-gradient(180deg, rgb(10 5 16 / 0.96), rgb(10 5 16 / 0.86));
+  border-bottom: 1px solid rgb(255 138 28 / 0.45);
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+#magi-strip .magi-glyph {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+
+#magi-strip .magi-title {
+  font-weight: 600;
+  color: rgb(255 138 28);
+}
+
+#magi-strip .magi-sub {
+  color: rgb(255 190 90 / 0.55);
+}
+
+#magi-strip .magi-spacer {
+  flex: 1 1 auto;
+}
+
+#magi-strip .magi-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 7px;
+  border: 1px solid rgb(84 255 140 / 0.45);
+  color: rgb(84 255 140);
+  clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
+}
+
+#magi-strip .magi-node::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  box-shadow: 0 0 6px currentColor;
+}
+
+#magi-strip .magi-node[data-state="alert"] {
+  border-color: rgb(232 40 48 / 0.8);
+  color: #ff5a5f;
+  background: rgb(232 40 48 / 0.15);
+  animation: magi-alert 1.1s steps(2, end) infinite;
+}
+
+#magi-strip .magi-node[data-state="sync"] {
+  border-color: rgb(255 190 90 / 0.5);
+  color: rgb(255 190 90);
+  animation: magi-alert 1.6s steps(2, end) infinite;
+}
+
+#magi-strip .magi-clock {
+  color: rgb(255 190 90 / 0.8);
+  min-width: 8ch;
+  text-align: right;
+}
+
+/* Narrow screens: keep the glyph, title and the three nodes */
+@media (max-width: 760px) {
+  #magi-strip .magi-sub,
+  #magi-strip .magi-clock {
+    display: none;
+  }
+  #magi-strip .magi-node {
+    padding: 3px 5px;
+  }
+  #magi-strip .magi-node span {
+    display: none;
+  }
+  #magi-strip .magi-node::after {
+    content: attr(data-short);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.dark *,
+  #magi-strip * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
