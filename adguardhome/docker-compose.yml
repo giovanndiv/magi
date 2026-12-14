@@ -45,9 +45,11 @@ services:
         ipv4_address: 10.0.0.10
       default:
     ports:
-      - "53:53/tcp"
-      - "53:53/udp"
-      - "853:853/tcp"
+      # AT-Field only, same pattern as Traefik. Docker-published ports bypass ufw,
+      # so a bare "53:53" also answers on the LAN and on public IPv6.
+      - "${ATFIELD_BIND_IPV4:?ATFIELD_BIND_IPV4 is not set}:53:53/tcp"
+      - "${ATFIELD_BIND_IPV4:?ATFIELD_BIND_IPV4 is not set}:53:53/udp"
+      - "${ATFIELD_BIND_IPV4:?ATFIELD_BIND_IPV4 is not set}:853:853/tcp"
     volumes:
       - ./adguardhome/work:/opt/adguardhome/work
       - ./adguardhome/conf:/opt/adguardhome/conf
