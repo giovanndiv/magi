@@ -20,6 +20,7 @@
   - **Personal passwords stay in the user's personal vault**, which the service account cannot see.
   - **AdGuard Home admin** credentials are in `services` ("AdGuard Home admin"), so agents can use the AdGuard API.
 - **Secret config files are mode 600** (gendo-owned files holding passwords, keys or tokens; set 2026-12-07). Create new secret files at 600.
+- **Container secret files** live in `~/.config/magi/` (directory mode 700, files 600, outside the repo and blocked for the bot). They mirror a Vaultwarden `services` item and are bind-mounted read-only into the container. First one: `homepage-qbittorrent-password` (2026-12-20), mirroring "qBittorrent WebUI"; see `docs/nerv/setup.md`.
 - **Jellyfin 24h scheduled tasks** (clean log, clean cache, subtitles, audio normalization) also have daily triggers at 04:30–05:00. An interval trigger re-arms on every restart, so frequent restarts had postponed them for months. Keep the daily triggers.
 
 ## Backups

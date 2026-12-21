@@ -56,7 +56,7 @@ Some services in `docker-compose.yml` require enabling via `COMPOSE_PROFILES`:
 
 ## Homepage Integration
 
-Services expose themselves to Homepage via Docker labels (`homepage.group`, `homepage.name`, `homepage.widget.*`). API keys for widgets come from `.env` variables and are passed as label values.
+Services expose themselves to Homepage via Docker labels (`homepage.group`, `homepage.name`, `homepage.widget.*`). API keys for widgets come from `.env` variables and are passed as label values. Label values are visible to anyone who can run `docker inspect` or `docker compose config`. For a secret, put `{{HOMEPAGE_FILE_NAME}}` in the label, mount a mode-600 file into the homepage container and set `HOMEPAGE_FILE_NAME` to its path inside the container (Homepage substitutes `homepage.*` label values, confirmed in the v2.9.1 source; the docs say "any config"). Never use `HOMEPAGE_VAR_` for a secret: its value shows in `docker inspect homepage`. If the file is missing, Homepage drops every Docker-discovered service, so the mount uses `create_host_path: false`. The qBittorrent widget uses this pattern; the other widget API keys still sit in labels (follow-up).
 
 ## update-config.sh
 
@@ -65,7 +65,7 @@ This script automates first-run configuration:
 2. Clears the URL base in each *arr app's `config.xml` (originally SET URL bases; updated after migrating to subdomain routing to CLEAR them instead — do not re-add URL base setting logic)
 3. Restarts affected containers
 
-It does **not** touch qBittorrent (it used to reset the WebUI password to the default; removed 2026-12-06). The WebUI password is a generated 32-character password stored in Vaultwarden (org `magi`, collection `services`, item "qBittorrent WebUI", user `admin`) and mirrored to `.env` `QBITTORRENT_PASSWORD`. Its consumers are the arrs' qBittorrent download clients, autobrr's qBittorrent client, the homepage widget (label, so `--force-recreate` qbittorrent after changing it) and cross-seed's `torrentClients` in the untracked `cross-seed/config.js`. Rotate it in all of those places.
+It does **not** touch qBittorrent (it used to reset the WebUI password to the default; removed 2026-12-06). The WebUI password is a generated 32-character password stored in Vaultwarden (org `magi`, collection `services`, item "qBittorrent WebUI", user `admin`) and mirrored to `.env` `QBITTORRENT_PASSWORD`. Its consumers are the arrs' qBittorrent download clients, autobrr's qBittorrent client, the homepage widget (since 2026-12-20 it reads the mode-600 file named by `.env` `HOMEPAGE_QBITTORRENT_PASSWORD_FILE`, written with no trailing newline, so rewrite that file and `--force-recreate` homepage; the label only holds `{{HOMEPAGE_FILE_QBITTORRENT_PASSWORD}}`) and cross-seed's `torrentClients` in the untracked `cross-seed/config.js`. Rotate it in all of those places.
 
 ## Environment
 
